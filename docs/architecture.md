@@ -1,67 +1,52 @@
 # 架构说明
 
-本文档描述「学习助手 Agent 系统」的分层架构、组件职责、关键流程与扩展点（对应设计文档 `design.md`）。
-
 ## 1. 总体架构
 
-系统采用「浏览器前端 ＋ Python/FastAPI 应用服务器 ＋ 外部大模型服务」的三层部署形态：
-
 ```text
-浏览器(Chrome/Edge)  ──HTTP/JSON & SSE──>  FastAPI 应用服务器  ──HTTPS──>  大模型服务(LLM API)
-                                              │
-                                              ├── 本地知识库(Markdown/txt)
-                                              └── 会话文件存储(data/sessions)
+浏览器（HTML/CSS/JS）──HTTP/JSON──> FastAPI ──LangChain / OpenAI 兼容协议──> LLM API
+                                      ├── 本地知识库（Markdown/TXT，BM25 检索）
+                                      └── 会话文件（data/sessions/*.json）
 ```
 
-前端通过 REST（JSON）发起请求，对问答过程通过 SSE 流式回传思考过程与工具调用记录；应用服务器
-本地消费知识库文档、读写会话文件，并调用外部大模型服务完成理解与生成。
+## 2. 组件职责
 
-## 2. 分层与组件职责
+| 组件 | 当前实现 |
+|---|---|
+| Web 页面 | 问答、历史会话恢复、新建/清空/导出、模板切换、决策摘要与工具记录展示 |
+| Chat API | 统一响应信封；非流式问答已接入 Agent，SSE 仍为后续扩展 |
+| AgentOrchestrator | 组装历史与系统提示词，执行最多 5 轮 Function-Calling 循环，将工具结果回喂模型 |
+| LLMClient | LangChain ChatOpenAI、工具 Schema 转换、超时/重试、厂商异常归一化 |
+| PromptBuilder | 角色与约束装配；检索无结果时要求明确拒答，禁止虚构来源 |
+| ToolRegistry | 注册、查找、Pydantic 参数校验、统一异常转换 |
+| CalculatorTool | AST 白名单求值，无 eval/exec，限制大整数与幂运算 |
+| DocRetrieverTool | Markdown/TXT 读取、段落分块、中文单字/二元词与英文词元、BM25 Top-K |
+| CodeExplainerTool | Python AST 静态结构解释；不执行代码；其他语言提供文本统计 |
+| SessionManager | 内存索引、变更后自动落盘、清空/继续提问、模板绑定 |
+| SessionStorage | 首问摘要 + session_id 文件命名、原子替换、启动恢复、损坏文件隔离 |
+| Template API | 模板列表、新增、修改、删除和会话切换；默认模板不可删除 |
+| Export API | 导出完整 Markdown，含消息、工具参数、结果、状态与耗时 |
 
-系统按「前端展示层 → API 接口层 → Agent 核心层 → 工具层 / 记忆层 → 横切支撑」分层。
+## 3. 问答主流程
 
-| 组件 | 职责 | 关键设计点 |
-|------|------|-----------|
-| Web 交互页面 | 输入问题、展示对话/思考过程/工具记录、会话操作、加载态 | 原生 HTML/CSS/JS；输入转义防 XSS；SSE 增量渲染 |
-| ChatController | 问答接口编排、输入校验、异常映射 | 统一响应信封；流式/非流式两种模式 |
-| SessionController | 新建/列表/详情/清空会话 | 会话有效性校验，非法标识返回 SESSION_NOT_FOUND |
-| TemplateController | 模板列表与切换 | 默认模板至多一个 |
-| ExportController | 会话导出为 Markdown | 文件名＝首次用户输入总结，语义可读 |
-| AgentOrchestrator | 驱动「理解→决策→工具→生成」循环 | 自主决定是否调用工具，禁止固定调用 |
-| LLMClient | 封装大模型 API 调用 | 统一重试 1 次、超时控制、错误归一 |
-| PromptBuilder | 组装系统提示词（角色/约束/幻觉抑制） | 基于所选模板动态构建 |
-| ToolRegistry | 工具注册与调度、统一拦截计时记录 | 未注册工具拒绝调用并回退无工具回答 |
-| CalculatorTool / DocRetrieverTool / CodeExplainerTool | 三类具体工具 | 安全求值、Top-K 片段检索、仅静态解释不执行 |
-| SessionManager | 多轮上下文维护、会话生命周期 | 内存＋持久化双层；清空即重置上下文 |
-| SessionStorage | 会话落盘与恢复 | 进程重启后可恢复 |
-| Config / Logger / ExceptionHandler / Sanitizer | 横切支撑 | 密钥环境变量注入、结构化脱敏日志、全局异常友好提示、输入转义 |
+1. 校验 session_id 和非空问题，加载会话绑定的提示词模板；
+2. 将系统提示词、历史用户/助手消息和本次问题发送给 LLM；
+3. 模型返回工具调用时，由注册表校验参数并执行，记录结果或失败原因；
+4. 工具结果作为 tool 消息回喂模型，直到生成最终回答；最多执行 5 轮，避免死循环；
+5. 保存用户、工具和助手消息，返回 `answer + thinking + tool_calls`。
 
-## 3. 关键流程
+`thinking` 是可审计的决策摘要，不展示模型的隐藏思维链。工具失败不会直接中断问答，模型会收到失败原因并如实说明。
 
-### 3.1 问答主流程（含工具决策、重试与异常）
+## 4. 会话文件
 
-1. 接收问答请求（问题 + session_id + 可选 template_id），校验问题非空；
-2. 校验会话存在，加载会话上下文并应用提示词模板；
-3. 调用 LLM（携带上下文），失败自动重试 1 次，仍失败返回可读提示；
-4. 解析 LLM 输出（文本 / 工具调用意图）；
-5. 若存在工具调用：校验参数 → 执行工具（超时上限 5s）→ 记录工具调用记录 → 携带结果再次请求 LLM；
-6. 组装回答 + 思考过程 + 工具调用记录，持久化会话（文件名＝首问总结），返回响应（SSE / 整体 JSON）。
-
-### 3.2 会话生命周期
-
-```text
-[*] --新建会话--> 活跃 --多轮问答--> 活跃 --清空历史--> 已清空 --继续提问--> 活跃
+```json
+{
+  "session": {"session_id": "s-...", "first_user_summary": "...", "bound_template_id": "default"},
+  "messages": [{"message_id": "m-...", "role": "user", "content": "..."}]
+}
 ```
 
-## 4. 扩展点
+写入采用临时文件 + 原子替换；重启后自动加载。单个损坏文件不会阻止其他会话恢复。
 
-| 扩展点 | 扩展接口 | 默认实现 | 说明 |
-|--------|---------|---------|------|
-| 工具热插拔 | `BaseTool`（name/description/args_model/run） | 计算器、文档检索、代码解释 | 新增工具仅需继承基类并注册到 ToolRegistry |
-| 提示词模板 | `PromptTemplate` + `PromptBuilder` | 默认学习助手模板 | 新增模板仅需新增配置，支持切换与默认标记 |
-| LLM 供应商 | `LLMClient` 适配接口 | 基于环境变量的单一供应商 | 便于替换模型服务，不影响上层 |
+## 5. 扩展点
 
-## 5. 当前阶段边界
-
-本阶段为初步轮廓：上述组件均已建立**骨架与接口契约**，核心业务逻辑以 `NotImplementedError` /
-占位数据承接，真实实现留待后续阶段。
+新增工具只需继承 `BaseTool` 并注册到 `ToolRegistry`；新增模型供应商只需调整 `.env` 的 OpenAI 兼容配置。后续可增加向量检索、SSE 流式输出和数据库会话存储。

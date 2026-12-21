@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""会话管理接口（占位实现，对应 spec 5.3）。"""
+"""会话管理接口：新建、恢复列表、详情与清空历史。"""
 from __future__ import annotations
 
 from fastapi import APIRouter
@@ -12,7 +12,6 @@ router = APIRouter(prefix="/api", tags=["session"])
 
 @router.post("/sessions")
 def create_session():
-    """新建会话，返回唯一会话标识。"""
     session = get_session_manager().create_session()
     return ok(
         {
@@ -25,7 +24,6 @@ def create_session():
 
 @router.get("/sessions")
 def list_sessions():
-    """列出历史会话摘要。"""
     sessions = get_session_manager().list_sessions()
     items = [
         {
@@ -41,7 +39,6 @@ def list_sessions():
 
 @router.get("/sessions/{session_id}")
 def get_session_detail(session_id: str):
-    """获取指定会话的消息列表。"""
     session_manager = get_session_manager()
     session = session_manager.get_session(session_id)
     messages = [
@@ -49,6 +46,7 @@ def get_session_detail(session_id: str):
             "role": m.role.value,
             "content": m.content,
             "timestamp": m.timestamp.isoformat(),
+            "tool_call": m.tool_call.model_dump(mode="json") if m.tool_call else None,
         }
         for m in session_manager.list_messages(session_id)
     ]
@@ -56,6 +54,7 @@ def get_session_detail(session_id: str):
         {
             "session_id": session.session_id,
             "status": session.status.value,
+            "bound_template_id": session.bound_template_id,
             "messages": messages,
         }
     )
@@ -63,7 +62,5 @@ def get_session_detail(session_id: str):
 
 @router.delete("/sessions/{session_id}/messages")
 def clear_history(session_id: str):
-    """清空会话历史。"""
-    session_manager = get_session_manager()
-    session_manager.clear_history(session_id)
+    get_session_manager().clear_history(session_id)
     return ok({"session_id": session_id, "status": SessionStatus.CLEARED.value})

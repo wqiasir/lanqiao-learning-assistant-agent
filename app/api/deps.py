@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""接口层公共依赖与统一响应信封构造（对应 design 2.2 统一信封 {code,message,data}）。"""
+"""接口公共依赖、统一响应和进程级服务单例。"""
 from __future__ import annotations
 
 from typing import Any, Optional
 
+from app.core.agent import AgentOrchestrator
 from app.memory.session_manager import SessionManager
 from app.tools.calculator import CalculatorTool
 from app.tools.code_explainer import CodeExplainerTool
@@ -12,22 +13,19 @@ from app.tools.registry import ToolRegistry
 
 
 def ok(data: Any = None) -> dict:
-    """成功响应信封。"""
     return {"code": 0, "message": "ok", "data": data}
 
 
 def fail(code: str, message: str) -> dict:
-    """失败响应信封。"""
     return {"code": code, "message": message, "data": None}
 
 
-# ===== 进程级内存单例（骨架阶段） =====
 _session_manager: Optional[SessionManager] = None
 _tool_registry: Optional[ToolRegistry] = None
+_orchestrator: Optional[AgentOrchestrator] = None
 
 
 def get_session_manager() -> SessionManager:
-    """获取会话管理器单例。"""
     global _session_manager
     if _session_manager is None:
         _session_manager = SessionManager()
@@ -35,7 +33,6 @@ def get_session_manager() -> SessionManager:
 
 
 def get_tool_registry() -> ToolRegistry:
-    """获取工具注册表单例，并注册内置工具。"""
     global _tool_registry
     if _tool_registry is None:
         registry = ToolRegistry()
@@ -44,3 +41,13 @@ def get_tool_registry() -> ToolRegistry:
         registry.register(CodeExplainerTool())
         _tool_registry = registry
     return _tool_registry
+
+
+def get_orchestrator() -> AgentOrchestrator:
+    global _orchestrator
+    if _orchestrator is None:
+        _orchestrator = AgentOrchestrator(
+            tool_registry=get_tool_registry(),
+            session_manager=get_session_manager(),
+        )
+    return _orchestrator

@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """冒烟测试：验证模块导入、接口契约与关键工程结构（不启动真实服务器）。
 
 运行方式（在项目根目录）：
@@ -8,6 +8,7 @@ import importlib
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 # 允许以脚本或模块方式运行时都能定位到项目根
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -78,9 +79,16 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(health["data"]["status"], "ok")
 
         sid = client.post("/api/sessions").json()["data"]["session_id"]
-        chat = client.post("/api/chat", json={"session_id": sid, "message": "你好"}).json()
+        # 冒烟测试不依赖外部模型；核心工具循环由 test_core.py 覆盖。
+        from app.models.schemas import ChatResponse
+
+        with patch("app.api.chat.get_orchestrator") as get_agent:
+            get_agent.return_value.handle.return_value = ChatResponse(
+                session_id=sid, answer="测试回答", thinking=[], tool_calls=[]
+            )
+            chat = client.post("/api/chat", json={"session_id": sid, "message": "你好"}).json()
         self.assertEqual(chat["code"], 0)
-        self.assertIn("answer", chat["data"])
+        self.assertEqual(chat["data"]["answer"], "测试回答")
 
         # 错误映射：会话不存在
         not_found = client.get("/api/sessions/nonexistent")

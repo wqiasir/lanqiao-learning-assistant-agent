@@ -50,7 +50,7 @@
 }
 ```
 
-> 当前阶段为占位回答，`answer` 为占位文案，`thinking`/`tool_calls` 为空列表。
+> 已接入真实 Agent；`thinking` 为可审计的决策摘要，`tool_calls` 包含参数、结果、状态和耗时。
 
 ### 2. 新建会话 `POST /api/sessions`
 
@@ -129,4 +129,4 @@
 - `error`：错误信息；
 - `done`：本次问答结束。
 
-> 当前阶段 SSE 仅保留入口骨架，完整流式事件将在后续阶段实现。
+> 当前版本请使用 `stream=false`；SSE 完整流式事件将在后续阶段实现。

@@ -63,6 +63,8 @@ data/sessions/*
 !data/sessions/.gitkeep
 data/knowledge_base/*
 !data/knowledge_base/.gitkeep
+!data/knowledge_base/python_basics.md
+!data/knowledge_base/fastapi_guide.md
 
 # ===== IDE / 编辑器 =====
 .idea/

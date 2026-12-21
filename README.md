@@ -1,4 +1,4 @@
-# 学习助手 Agent 系统
+﻿# 学习助手 Agent 系统
 
 > 蓝桥 IT 人才培养 · 大模型应用开发工程师 —— 项目 A（任务 1）
 > 具备工具调用的学习助手智能体：聊天答疑、自主工具调用、多轮会话记忆、Web 交互、幻觉抑制。
@@ -76,14 +76,24 @@ uvicorn app.main:app --reload
 
 启动后访问 `http://localhost:8000/` 打开 Web 交互页面；接口文档（自动生成）见 `http://localhost:8000/docs`。
 
-## 当前阶段说明（重要）
+## 当前阶段说明
 
-本仓库当前为 **「初步轮廓」阶段**，已完成：工程骨架与目录结构、配置/日志/异常横切能力、
-领域数据模型、REST 接口契约（占位实现）、Agent/工具/记忆层骨架（桩）、前端静态骨架与说明文档。
+当前已完成 **可联调的核心 MVP**：
 
-核心业务逻辑（大模型真实调用、工具真实执行、会话持久化、SSE 流式渲染、幻觉抑制策略落地等）
-当前以 `NotImplementedError` / 占位数据承接，将在后续阶段实现。
+- `LLMClient` 通过 LangChain `ChatOpenAI` 接入任意 OpenAI 兼容模型，支持 Function Calling、超时与重试；
+- 计算器使用 AST 白名单求值，禁止 `eval/exec`；文档检索支持本地 Markdown/TXT 分块和 BM25 排序；
+- `AgentOrchestrator` 已实现多轮工具调用循环、错误结果回喂、最多 5 轮限制、决策摘要和工具耗时记录；
+- `/api/chat` 已接入真实 Agent，前端可展示回答、决策摘要和工具调用记录；
+- 提供两份演示知识库文档；测试通过 Fake LLM 覆盖完整工具调用链路，无需 API Key。
 
+会话已自动保存到 `data/sessions/*.json`，重启后可在页面恢复；支持完整 Markdown 导出、提示词模板 CRUD 和 Python 代码静态解释。SSE 流式输出仍待后续实现。
+
+### 运行测试
+
+```bash
+python -m unittest discover -s tests -v
+python -m unittest tests.smoke_check -v
+```
 ## 相关文档
 
 - 架构说明：[`docs/architecture.md`](docs/architecture.md)

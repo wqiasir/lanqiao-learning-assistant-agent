@@ -10,16 +10,13 @@ from fastapi.staticfiles import StaticFiles
 from app.api import chat, export, session, template
 from app.api.deps import ok
 from app.core.exceptions import register_exception_handlers
+from app.core.llm_client import LLMClient
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
 
 app = FastAPI(title="学习助手 Agent 系统", version="0.1.0")
-
-# 全局异常处理
 register_exception_handlers(app)
-
-# 业务路由
 app.include_router(chat.router)
 app.include_router(session.router)
 app.include_router(template.router)
@@ -28,11 +25,10 @@ app.include_router(export.router)
 
 @app.get("/api/health")
 def health():
-    """健康检查：返回服务状态与 LLM 依赖可用占位。"""
-    return ok({"status": "ok", "llm_available": False})
+    """健康检查：模型状态表示配置是否完整，不额外发起收费请求。"""
+    return ok({"status": "ok", "llm_available": LLMClient().is_available()})
 
 
-# 挂载前端静态资源（目录存在时；前端入口 index.html 于页面骨架阶段提供）
 if STATIC_DIR.is_dir():
     app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
 
