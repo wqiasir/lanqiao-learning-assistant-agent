@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from app.api import chat, export, session, template
+from app.api import chat, export, files, session, template
 from app.api.deps import ok
 from app.core.exceptions import register_exception_handlers
 from app.core.llm_client import LLMClient
@@ -18,6 +18,7 @@ STATIC_DIR = BASE_DIR / "static"
 app = FastAPI(title="学习助手 Agent 系统", version="0.1.0")
 register_exception_handlers(app)
 app.include_router(chat.router)
+app.include_router(files.router)
 app.include_router(session.router)
 app.include_router(template.router)
 app.include_router(export.router)
@@ -37,3 +38,4 @@ if __name__ == "__main__":
     import uvicorn
 
     uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)
+

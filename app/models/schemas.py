@@ -10,6 +10,20 @@ from app.models.enums import SessionStatus, ToolCallStatus
 
 
 # ===== 问答 =====
+class ApiConfig(BaseModel):
+    """可选的浏览器端 OpenAI 兼容接口配置。"""
+
+    api_key: Optional[str] = None
+    base_url: Optional[str] = None
+    model: Optional[str] = None
+
+
+class DocumentContext(BaseModel):
+    """仅注入本轮问答的临时 PDF 正文。"""
+
+    filename: str
+    content: str = Field(..., max_length=50_000)
+
 class ChatRequest(BaseModel):
     """问答请求。"""
 
@@ -17,6 +31,8 @@ class ChatRequest(BaseModel):
     message: str = Field(..., description="用户问题文本")
     template_id: Optional[str] = Field(default=None, description="可选：临时指定提示词模板")
     stream: bool = Field(default=False, description="是否以 SSE 流式返回过程")
+    document_context: Optional[DocumentContext] = None
+    api_config: Optional[ApiConfig] = None
 
 
 class ToolCallView(BaseModel):

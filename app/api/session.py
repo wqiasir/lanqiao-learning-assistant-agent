@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter
+from pydantic import BaseModel, Field
 
 from app.api.deps import get_session_manager, ok
 from app.models.enums import SessionStatus
@@ -28,7 +29,8 @@ def list_sessions():
     items = [
         {
             "session_id": s.session_id,
-            "title": s.first_user_summary or "(新会话)",
+            "title": s.custom_title or s.first_user_summary or "(新会话)",
+            "pinned": s.pinned,
             "created_at": s.created_at.isoformat(),
             "status": s.status.value,
         }
@@ -53,6 +55,8 @@ def get_session_detail(session_id: str):
     return ok(
         {
             "session_id": session.session_id,
+            "title": session.custom_title or session.first_user_summary or "新会话",
+            "pinned": session.pinned,
             "status": session.status.value,
             "bound_template_id": session.bound_template_id,
             "messages": messages,
@@ -64,3 +68,29 @@ def get_session_detail(session_id: str):
 def clear_history(session_id: str):
     get_session_manager().clear_history(session_id)
     return ok({"session_id": session_id, "status": SessionStatus.CLEARED.value})
+
+
+@router.delete("/sessions/{session_id}")
+def delete_session(session_id: str):
+    get_session_manager().delete_session(session_id)
+    return ok({"session_id": session_id, "deleted": True})
+
+
+class RenameSessionRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=80)
+
+
+class PinSessionRequest(BaseModel):
+    pinned: bool
+
+
+@router.patch("/sessions/{session_id}/title")
+def rename_session(session_id: str, request: RenameSessionRequest):
+    session = get_session_manager().rename_session(session_id, request.title)
+    return ok({"session_id": session_id, "title": session.custom_title})
+
+
+@router.patch("/sessions/{session_id}/pin")
+def pin_session(session_id: str, request: PinSessionRequest):
+    session = get_session_manager().set_pinned(session_id, request.pinned)
+    return ok({"session_id": session_id, "pinned": session.pinned})

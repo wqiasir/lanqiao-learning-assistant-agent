@@ -1,236 +1,148 @@
-// 学习助手 Agent 前端：会话恢复、模板切换、问答与工具过程展示。
 "use strict";
 
-const state = { sessionId: null };
-
-function escapeHtml(text) {
-  const div = document.createElement("div");
-  div.textContent = text == null ? "" : String(text);
-  return div.innerHTML;
-}
-
+const state = { sessionId: null, attachment: null };
+const $ = (id) => document.getElementById(id);
+function escapeHtml(text) { const div = document.createElement("div"); div.textContent = text == null ? "" : String(text); return div.innerHTML; }
 async function api(path, options) {
   const resp = await fetch(path, options);
-  if (!resp.ok) {
-    let msg = "请求失败";
-    try {
-      const body = await resp.json();
-      msg = body.message || msg;
-    } catch (err) { /* 使用默认错误提示 */ }
-    throw new Error(msg);
-  }
+  if (!resp.ok) { let msg = "请求失败"; try { const body = await resp.json(); msg = body.message || body.detail || msg; } catch (_) {} throw new Error(msg); }
   return resp;
 }
-
-async function apiJson(path, options) {
-  const body = await (await api(path, options)).json();
-  return body.data;
+async function apiJson(path, options) { return (await (await api(path, options)).json()).data; }
+function setStatus(text) { $("statusText").textContent = text || ""; }
+function closeSidebar() { $("sidebar").classList.remove("open"); $("sidebarBackdrop").classList.remove("show"); }
+function getApiConfig() { return { base_url: $("apiBaseUrl").value.trim(), model: $("apiModel").value.trim(), api_key: $("apiKey").value.trim() }; }
+function loadApiConfig() {
+  try { const config = JSON.parse(localStorage.getItem("learningAssistantApi") || "{}"); $("apiBaseUrl").value = config.base_url || ""; $("apiModel").value = config.model || ""; $("apiKey").value = config.api_key || ""; } catch (_) {}
 }
-
-function setStatus(text) {
-  document.getElementById("statusText").textContent = text || "";
-}
-
+function saveApiConfig() { localStorage.setItem("learningAssistantApi", JSON.stringify(getApiConfig())); setStatus("API 配置已保存"); }
 async function loadTemplates() {
-  const data = await apiJson("/api/templates");
-  const select = document.getElementById("templateSelect");
-  select.innerHTML = "";
-  (data.items || []).forEach((tpl) => {
-    const opt = document.createElement("option");
-    opt.value = tpl.template_id;
-    opt.textContent = tpl.name;
-    opt.selected = Boolean(tpl.is_default);
-    select.appendChild(opt);
-  });
+  const data = await apiJson("/api/templates"); const select = $("templateSelect"); select.innerHTML = "";
+  (data.items || []).forEach((tpl) => { const opt = document.createElement("option"); opt.value = tpl.template_id; opt.textContent = tpl.name; opt.selected = Boolean(tpl.is_default); select.appendChild(opt); });
 }
-
 async function loadSessions() {
-  const data = await apiJson("/api/sessions");
-  const select = document.getElementById("sessionSelect");
-  select.innerHTML = "";
-  (data.items || []).forEach((session) => {
-    const opt = document.createElement("option");
-    opt.value = session.session_id;
-    opt.textContent = session.title || "(新会话)";
-    opt.selected = session.session_id === state.sessionId;
-    select.appendChild(opt);
+  const data = await apiJson("/api/sessions"); const items = data.items || []; const list = $("sessionList"); list.innerHTML = ""; $("sessionCount").textContent = items.length;
+  if (!items.length) list.innerHTML = '<div class="empty-history">还没有对话记录</div>';
+  items.forEach((session) => {
+    const row = document.createElement("div"); row.className = "session-row" + (session.session_id === state.sessionId ? " active" : "");
+    const button = document.createElement("button"); button.className = "session-item"; button.textContent = (session.pinned ? "📌 " : "") + (session.title || "新会话"); button.title = session.title || "新会话"; button.onclick = () => openSession(session.session_id);
+    const remove = document.createElement("button"); remove.className = "delete-session"; remove.textContent = "×"; remove.title = "删除会话"; remove.setAttribute("aria-label", "删除会话：" + button.textContent); remove.onclick = (event) => { event.stopPropagation(); deleteSession(session.session_id, button.textContent); };
+    row.append(button, remove); row.oncontextmenu = (event) => showSessionMenu(event, session); list.appendChild(row);
   });
-  return data.items || [];
+  return items;
 }
-
 function appendMessage(role, content) {
-  const area = document.getElementById("chatArea");
-  const wrapper = document.createElement("div");
-  wrapper.className = "msg msg-" + role;
-  const roleLabel = role === "user" ? "我" : "学习助手";
-  wrapper.innerHTML =
-    '<div class="msg-role">' + escapeHtml(roleLabel) + "</div>" +
-    '<div class="msg-content">' + escapeHtml(content) + "</div>";
-  area.appendChild(wrapper);
-  area.scrollTop = area.scrollHeight;
-  return wrapper;
+  $("welcome")?.remove(); const area = $("chatArea"); const wrapper = document.createElement("div"); wrapper.className = "msg msg-" + role;
+  const avatar = role === "assistant" ? '<div class="avatar">AI</div>' : ""; const roleLabel = role === "user" ? "我" : "学习助手";
+  wrapper.innerHTML = avatar + '<div class="msg-body"><div class="msg-role">' + roleLabel + '</div><div class="msg-content">' + escapeHtml(content) + "</div></div>";
+  area.appendChild(wrapper); area.scrollTop = area.scrollHeight; return wrapper;
 }
-
 function appendProcess(wrapper, thinking, toolCalls) {
-  const hasThinking = thinking && thinking.length > 0;
-  const hasToolCalls = toolCalls && toolCalls.length > 0;
-  if (!hasThinking && !hasToolCalls) return;
-  const box = document.createElement("div");
-  box.className = "process";
-  let html = "";
-  if (hasThinking) {
-    html += '<div class="thought"><strong>决策过程：</strong><ul>' +
-      thinking.map((t) => "<li>" + escapeHtml(t) + "</li>").join("") + "</ul></div>";
-  }
-  if (hasToolCalls) {
-    html += '<div class="toolcalls"><strong>工具调用记录：</strong><ul>' +
-      toolCalls.map((tc) =>
-        "<li>" + escapeHtml(tc.tool_name) + "(" + escapeHtml(JSON.stringify(tc.arguments)) +
-        ") → " + escapeHtml(tc.result == null ? "无结果" : tc.result) +
-        " [" + escapeHtml(tc.status) + ", " + escapeHtml(tc.duration_ms || 0) + "ms]</li>"
-      ).join("") + "</ul></div>";
-  }
-  box.innerHTML = html;
-  wrapper.appendChild(box);
+  if (!(thinking && thinking.length) && !(toolCalls && toolCalls.length)) return;
+  const box = document.createElement("div"); box.className = "process"; let html = "";
+  if (thinking && thinking.length) html += '<div class="thought"><strong>决策过程：</strong><ul>' + thinking.map((t) => "<li>" + escapeHtml(t) + "</li>").join("") + "</ul></div>";
+  if (toolCalls && toolCalls.length) html += '<div><strong>工具调用记录：</strong><ul>' + toolCalls.map((tc) => "<li>" + escapeHtml(tc.tool_name) + " → " + escapeHtml(tc.result == null ? "无结果" : tc.result) + " [" + escapeHtml(tc.duration_ms || 0) + "ms]</li>").join("") + "</ul></div>";
+  box.innerHTML = html; wrapper.querySelector(".msg-body").appendChild(box);
 }
-
 async function openSession(sessionId) {
-  const data = await apiJson("/api/sessions/" + encodeURIComponent(sessionId));
-  state.sessionId = sessionId;
-  document.getElementById("sessionId").textContent = sessionId;
-  document.getElementById("sessionSelect").value = sessionId;
-  if (data.bound_template_id) {
-    document.getElementById("templateSelect").value = data.bound_template_id;
-  }
-  document.getElementById("chatArea").innerHTML = "";
-  let pendingTools = [];
-  (data.messages || []).forEach((message) => {
-    if (message.role === "tool" && message.tool_call) {
-      pendingTools.push(message.tool_call);
-    } else if (message.role === "user" || message.role === "assistant") {
-      const wrapper = appendMessage(message.role, message.content);
-      if (message.role === "assistant" && pendingTools.length) {
-        appendProcess(wrapper, [], pendingTools);
-        pendingTools = [];
-      }
+  const data = await apiJson("/api/sessions/" + encodeURIComponent(sessionId)); state.sessionId = sessionId; removeAttachment();
+  $("sessionId").textContent = sessionId; $("chatTitle").textContent = data.title || "学习对话"; if (data.bound_template_id) $("templateSelect").value = data.bound_template_id;
+  $("chatArea").innerHTML = ""; let pendingTools = [];
+  (data.messages || []).forEach((message) => { if (message.role === "tool" && message.tool_call) pendingTools.push(message.tool_call); else if (["user", "assistant"].includes(message.role)) { const wrapper = appendMessage(message.role, message.content); if (message.role === "assistant" && pendingTools.length) { appendProcess(wrapper, [], pendingTools); pendingTools = []; } } });
+  if (!(data.messages || []).length) $("chatArea").innerHTML = '<div class="welcome" id="welcome"><div class="welcome-icon">✦</div><h2>今天想学点什么？</h2><p>输入问题，或上传 PDF 让我帮你阅读、总结和答疑。</p></div>';
+  await loadSessions(); setStatus(""); closeSidebar();
+}
+let menuSession = null;
+function hideSessionMenu() { $("sessionMenu").hidden = true; menuSession = null; }
+function showSessionMenu(event, session) {
+  event.preventDefault(); event.stopPropagation(); menuSession = session;
+  const menu = $("sessionMenu"); $("pinMenuItem").textContent = session.pinned ? "取消置顶" : "置顶对话"; menu.hidden = false;
+  const left = Math.min(event.clientX, window.innerWidth - menu.offsetWidth - 8); const top = Math.min(event.clientY, window.innerHeight - menu.offsetHeight - 8);
+  menu.style.left = Math.max(8, left) + "px"; menu.style.top = Math.max(8, top) + "px";
+}
+async function renameSession(session) {
+  hideSessionMenu(); const title = window.prompt("请输入新的对话名称", session.title || "新会话"); if (title === null || !title.trim()) return;
+  try { const data = await apiJson("/api/sessions/" + encodeURIComponent(session.session_id) + "/title", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: title.trim() }) }); if (state.sessionId === session.session_id) $("chatTitle").textContent = data.title; await loadSessions(); setStatus("对话已重命名"); }
+  catch (err) { setStatus("重命名失败：" + err.message); }
+}
+async function togglePin(session) {
+  hideSessionMenu();
+  try { await apiJson("/api/sessions/" + encodeURIComponent(session.session_id) + "/pin", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pinned: !session.pinned }) }); await loadSessions(); setStatus(session.pinned ? "已取消置顶" : "对话已置顶"); }
+  catch (err) { setStatus("操作失败：" + err.message); }
+}
+
+async function deleteSession(sessionId, title) {
+  if (!window.confirm('确定删除会话“' + title + '”吗？删除后无法恢复。')) return;
+  try {
+    await api("/api/sessions/" + encodeURIComponent(sessionId), { method: "DELETE" });
+    const sessions = await loadSessions();
+    if (state.sessionId === sessionId) {
+      if (sessions.length) await openSession(sessions[0].session_id);
+      else { state.sessionId = null; removeAttachment(); $("sessionId").textContent = "未创建"; $("chatTitle").textContent = "新会话"; $("chatArea").innerHTML = '<div class="welcome" id="welcome"><div class="welcome-icon">✦</div><h2>今天想学点什么？</h2><p>输入问题，或上传 PDF 让我帮你阅读、总结和答疑。</p></div>'; }
     }
-  });
-  setStatus("");
+    setStatus("会话已删除");
+  } catch (err) { setStatus("删除失败：" + err.message); }
 }
 
-async function createSession() {
-  const data = await apiJson("/api/sessions", { method: "POST" });
-  state.sessionId = data.session_id;
-  document.getElementById("sessionId").textContent = data.session_id;
-  document.getElementById("chatArea").innerHTML = "";
-  await loadSessions();
-  setStatus("");
+async function createSession() { const data = await apiJson("/api/sessions", { method: "POST" }); await openSession(data.session_id); }
+function removeAttachment() { state.attachment = null; $("pdfInput").value = ""; $("attachmentPreview").hidden = true; }
+async function uploadPdf(file) {
+  if (!file) return;
+  if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) { setStatus("请选择 PDF 文件"); return; }
+  if (file.size > 10 * 1024 * 1024) { setStatus("PDF 不能超过 10 MB"); return; }
+  const form = new FormData(); form.append("file", file); $("attachBtn").disabled = true; setStatus("正在解析 PDF...");
+  try { const data = await apiJson("/api/files/pdf", { method: "POST", body: form }); state.attachment = data; $("attachmentName").textContent = data.filename; $("attachmentInfo").textContent = data.pages + " 页 · " + data.characters.toLocaleString() + " 字 · 仅用于下一条消息"; $("attachmentPreview").hidden = false; setStatus("PDF 已就绪"); }
+  catch (err) { removeAttachment(); setStatus("PDF 解析失败：" + err.message); }
+  finally { $("attachBtn").disabled = false; }
 }
-
 async function sendQuestion() {
-  const input = document.getElementById("questionInput");
-  const message = input.value.trim();
-  if (!message) {
-    setStatus("请输入问题内容");
-    return;
-  }
-  if (!state.sessionId) await createSession();
-  appendMessage("user", message);
-  input.value = "";
-  setStatus("思考中...");
-  const sendBtn = document.getElementById("sendBtn");
-  sendBtn.disabled = true;
+  const input = $("questionInput"); const message = input.value.trim() || (state.attachment ? "请总结这份 PDF 的主要内容，并列出关键知识点。" : "");
+  if (!message) { setStatus("请输入问题内容或上传 PDF"); return; }
+  if (!state.sessionId) await createSession(); const attachment = state.attachment;
+  appendMessage("user", message + (attachment ? "\n📎 " + attachment.filename : "")); input.value = ""; input.style.height = "auto"; removeAttachment(); setStatus("思考中..."); $("sendBtn").disabled = true;
   try {
-    const data = await apiJson("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        session_id: state.sessionId,
-        message: message,
-        template_id: document.getElementById("templateSelect").value,
-        stream: false
-      })
-    });
-    const wrapper = appendMessage("assistant", data.answer);
-    appendProcess(wrapper, data.thinking, data.tool_calls);
-    await loadSessions();
-    setStatus("");
-  } catch (err) {
-    setStatus("请求失败：" + err.message);
-  } finally {
-    sendBtn.disabled = false;
-  }
+    const config = getApiConfig(); const payload = { session_id: state.sessionId, message, template_id: $("templateSelect").value, stream: false, document_context: attachment ? { filename: attachment.filename, content: attachment.text } : null };
+    if (config.base_url || config.model || config.api_key) payload.api_config = config;
+    const data = await apiJson("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const wrapper = appendMessage("assistant", data.answer); appendProcess(wrapper, data.thinking, data.tool_calls); await loadSessions(); setStatus("");
+  } catch (err) { setStatus("请求失败：" + err.message); }
+  finally { $("sendBtn").disabled = false; }
+}
+async function clearHistory() { if (!state.sessionId) return; try { await api("/api/sessions/" + state.sessionId + "/messages", { method: "DELETE" }); await openSession(state.sessionId); setStatus("历史已清空"); } catch (err) { setStatus("清空失败：" + err.message); } }
+async function switchTemplate() { if (!state.sessionId) return; try { await apiJson("/api/sessions/" + state.sessionId + "/template", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ template_id: $("templateSelect").value }) }); setStatus("学习模式已切换"); } catch (err) { setStatus("切换失败：" + err.message); } }
+async function exportSession(format = "markdown", sessionId = state.sessionId) {
+  hideSessionMenu(); if (!sessionId) return;
+  try { const resp = await api("/api/sessions/" + encodeURIComponent(sessionId) + "/export?format=" + format, { method: "POST" }); const blob = await resp.blob(); const url = URL.createObjectURL(blob); const link = document.createElement("a"); const disposition = resp.headers.get("Content-Disposition") || ""; const match = disposition.match(/filename\*=UTF-8''([^;]+)/i); link.href = url; link.download = match ? decodeURIComponent(match[1]) : "学习会话." + (format === "markdown" ? "md" : format); link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); setStatus("导出成功"); }
+  catch (err) { setStatus("导出失败：" + err.message); }
 }
 
-async function clearHistory() {
-  if (!state.sessionId) return;
-  try {
-    await api("/api/sessions/" + state.sessionId + "/messages", { method: "DELETE" });
-    document.getElementById("chatArea").innerHTML = "";
-    setStatus("历史已清空");
-  } catch (err) {
-    setStatus("清空失败：" + err.message);
-  }
+function initTheme() {
+  const button = $("themeToggle");
+  const apply = (theme) => { document.body.dataset.theme = theme; button.textContent = theme === "dark" ? "☀️ 浅色模式" : "🌙 深色模式"; button.setAttribute("aria-label", button.textContent); localStorage.setItem("learningAssistantTheme", theme); };
+  apply(localStorage.getItem("learningAssistantTheme") === "dark" ? "dark" : "light");
+  button.onclick = () => apply(document.body.dataset.theme === "dark" ? "light" : "dark");
 }
 
-async function switchTemplate() {
-  if (!state.sessionId) return;
-  const templateId = document.getElementById("templateSelect").value;
-  try {
-    await apiJson("/api/sessions/" + state.sessionId + "/template", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ template_id: templateId })
-    });
-    setStatus("提示词模板已切换");
-  } catch (err) {
-    setStatus("模板切换失败：" + err.message);
-  }
-}
-
-async function exportSession() {
-  if (!state.sessionId) return;
-  try {
-    const resp = await fetch("/api/sessions/" + state.sessionId + "/export", { method: "POST" });
-    if (!resp.ok) {
-      let msg = "导出失败";
-      try { msg = (await resp.json()).message || msg; } catch (err) { /* 忽略 */ }
-      throw new Error(msg);
-    }
-    const blob = await resp.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    const disposition = resp.headers.get("Content-Disposition") || "";
-    const match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
-    link.download = match ? decodeURIComponent(match[1]) : "会话导出.md";
-    link.click();
-    URL.revokeObjectURL(url);
-    setStatus("导出成功");
-  } catch (err) {
-    setStatus("导出失败：" + err.message);
-  }
+function initSidebarResizer() {
+  const sidebar = $("sidebar"); const resizer = $("sidebarResizer"); const defaultWidth = 292;
+  const clamp = (width) => Math.max(220, Math.min(520, window.innerWidth - 420, width));
+  const setWidth = (width, save = true) => { const value = Math.round(clamp(width)); sidebar.style.width = value + "px"; resizer.setAttribute("aria-valuenow", value); if (save) localStorage.setItem("learningAssistantSidebarWidth", value); };
+  const saved = Number(localStorage.getItem("learningAssistantSidebarWidth")); if (saved) setWidth(saved, false);
+  resizer.addEventListener("pointerdown", (event) => { if (window.innerWidth <= 760) return; event.preventDefault(); resizer.setPointerCapture(event.pointerId); document.body.classList.add("sidebar-resizing"); });
+  resizer.addEventListener("pointermove", (event) => { if (resizer.hasPointerCapture(event.pointerId)) setWidth(event.clientX, false); });
+  const stop = (event) => { if (!resizer.hasPointerCapture(event.pointerId)) return; resizer.releasePointerCapture(event.pointerId); document.body.classList.remove("sidebar-resizing"); localStorage.setItem("learningAssistantSidebarWidth", parseInt(sidebar.style.width, 10) || defaultWidth); };
+  resizer.addEventListener("pointerup", stop); resizer.addEventListener("pointercancel", stop); resizer.addEventListener("dblclick", () => setWidth(defaultWidth));
+  resizer.addEventListener("keydown", (event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setWidth(sidebar.getBoundingClientRect().width + (event.key === "ArrowLeft" ? -16 : 16)); } });
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
-  document.getElementById("sendBtn").addEventListener("click", sendQuestion);
-  document.getElementById("newSessionBtn").addEventListener("click", createSession);
-  document.getElementById("clearBtn").addEventListener("click", clearHistory);
-  document.getElementById("exportBtn").addEventListener("click", exportSession);
-  document.getElementById("templateSelect").addEventListener("change", switchTemplate);
-  document.getElementById("sessionSelect").addEventListener("change", (event) => openSession(event.target.value));
-  document.getElementById("questionInput").addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      sendQuestion();
-    }
-  });
-  try {
-    await loadTemplates();
-    const sessions = await loadSessions();
-    if (sessions.length) await openSession(sessions[0].session_id);
-    else await createSession();
-  } catch (err) {
-    setStatus("初始化失败：" + err.message);
-  }
+  loadApiConfig(); initTheme(); initSidebarResizer();
+  $("sessionMenu").addEventListener("click", (event) => { const action = event.target.dataset.action; if (!action || !menuSession) return; const session = { ...menuSession }; if (action === "rename") renameSession(session); else if (action === "pin") togglePin(session); else if (action.startsWith("export-")) exportSession(action.slice(7), session.session_id); });
+  document.addEventListener("click", hideSessionMenu); document.addEventListener("scroll", hideSessionMenu, true); window.addEventListener("resize", hideSessionMenu);
+  $("sendBtn").onclick = sendQuestion; $("newSessionBtn").onclick = createSession; $("clearBtn").onclick = clearHistory; $("exportBtn").onclick = exportSession; $("templateSelect").onchange = switchTemplate; $("saveSettingsBtn").onclick = saveApiConfig; $("attachBtn").onclick = () => $("pdfInput").click(); $("pdfInput").onchange = (e) => uploadPdf(e.target.files[0]); $("removeAttachment").onclick = removeAttachment;
+  $("settingsToggle").onclick = () => { const open = $("settingsPanel").hidden; $("settingsPanel").hidden = !open; $("settingsToggle").setAttribute("aria-expanded", String(open)); $("settingsArrow").textContent = open ? "⌃" : "⌄"; };
+  $("menuBtn").onclick = () => { $("sidebar").classList.add("open"); $("sidebarBackdrop").classList.add("show"); }; $("sidebarBackdrop").onclick = closeSidebar;
+  $("questionInput").addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendQuestion(); } });
+  $("questionInput").addEventListener("input", (event) => { event.target.style.height = "auto"; event.target.style.height = Math.min(event.target.scrollHeight, 150) + "px"; });
+  try { await loadTemplates(); const sessions = await loadSessions(); if (sessions.length) await openSession(sessions[0].session_id); } catch (err) { setStatus("初始化失败：" + err.message); }
 });

@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """会话管理：多轮上下文、生命周期和自动持久化。"""
 from __future__ import annotations
 
@@ -77,6 +77,32 @@ class SessionManager:
             self.get_session(session_id)
             return list(self._messages.get(session_id, []))
 
+    def rename_session(self, session_id: str, title: str) -> Session:
+        title = title.strip()
+        if not title:
+            raise AppException(ErrorCode.INVALID_INPUT, "会话名称不能为空")
+        with self._lock:
+            session = self.get_session(session_id)
+            session.custom_title = title[:80]
+            self._persist(session_id)
+            return session
+
+    def set_pinned(self, session_id: str, pinned: bool) -> Session:
+        with self._lock:
+            session = self.get_session(session_id)
+            session.pinned = pinned
+            self._persist(session_id)
+            return session
+
+    def delete_session(self, session_id: str) -> None:
+        """删除会话及其消息；已不存在的会话按删除成功处理。"""
+        with self._lock:
+            self.get_session(session_id)
+            if self.storage:
+                self.storage.delete(session_id)
+            self._sessions.pop(session_id, None)
+            self._messages.pop(session_id, None)
+
     def list_sessions(self) -> List[Session]:
         with self._lock:
-            return sorted(self._sessions.values(), key=lambda item: item.created_at, reverse=True)
+            return sorted(self._sessions.values(), key=lambda item: (item.pinned, item.created_at), reverse=True)

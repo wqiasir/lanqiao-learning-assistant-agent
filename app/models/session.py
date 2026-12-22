@@ -21,6 +21,8 @@ class Session(BaseModel):
     created_at: datetime = Field(default_factory=_utcnow, description="会话创建时刻")
     status: SessionStatus = Field(default=SessionStatus.ACTIVE, description="会话状态")
     bound_template_id: str = Field(default="default", description="当前绑定的提示词模板标识")
+    custom_title: str = Field(default="", max_length=80, description="用户自定义会话名称")
+    pinned: bool = Field(default=False, description="是否置顶")
     first_user_summary: str = Field(
         default="", description="首次用户输入摘要，用于会话文件命名（语义可读）"
     )

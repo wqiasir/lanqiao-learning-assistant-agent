@@ -64,6 +64,7 @@ class AgentOrchestrator:
         session_id: str,
         message: str,
         template_id: Optional[str] = None,
+        document_context: Optional[Dict[str, str]] = None,
     ) -> ChatResponse:
         """处理一次问答；工具失败会回喂模型，单个工具异常不会中断请求。"""
         content = message.strip()
@@ -73,6 +74,14 @@ class AgentOrchestrator:
         selected_template = template_id or session.bound_template_id
         template = self.prompt_builder.load_template(selected_template)
         system_prompt = self.prompt_builder.build_system_prompt(template)
+        if document_context:
+            system_prompt += (
+                "\n[本轮用户上传的 PDF 资料]\n文件名："
+                + document_context["filename"]
+                + "\n请结合资料回答本轮问题，不要声称已读取其他未提供的文件。\n<document>\n"
+                + document_context["content"]
+                + "\n</document>"
+            )
 
         self.session_manager.append_message(
             session_id, self._new_message(MessageRole.USER, content)

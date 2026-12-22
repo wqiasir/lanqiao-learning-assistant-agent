@@ -38,7 +38,7 @@ class SessionStorage:
 
     def _target_path(self, session: Session) -> Path:
         self._check_session_id(session.session_id)
-        return self.base_dir / f"{self._safe_title(session.first_user_summary)}_{session.session_id}.json"
+        return self.base_dir / f"{self._safe_title(session.custom_title or session.first_user_summary)}_{session.session_id}.json"
 
     @staticmethod
     def _read(path: Path) -> dict:
@@ -93,3 +93,14 @@ class SessionStorage:
                 # 单个损坏文件不应阻止其他会话恢复。
                 continue
         return sessions
+
+
+    def delete(self, session_id: str) -> None:
+        """删除指定会话的本地持久化文件。"""
+        path = self._find_path(session_id)
+        if path is None:
+            raise AppException(ErrorCode.SESSION_NOT_FOUND, "会话不存在，请新建会话")
+        try:
+            path.unlink()
+        except OSError as exc:
+            raise AppException(ErrorCode.INTERNAL_ERROR, "会话删除失败，请检查存储目录权限") from exc
