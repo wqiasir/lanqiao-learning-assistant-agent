@@ -6,6 +6,7 @@
   <title>学习助手 Agent</title>
   <link rel="stylesheet" href="/css/style.css" />
   <link rel="stylesheet" href="/css/markdown.css" />
+  <link rel="stylesheet" href="/css/template-manager.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -26,7 +27,7 @@
           <p class="settings-note">配置仅保存在此浏览器中，留空则使用服务器默认配置。</p>
         </div>
       </section>
-      <div class="sidebar-footer"><button class="theme-toggle" id="themeToggle" type="button">🌙 深色模式</button><label for="templateSelect">学习模式</label><select id="templateSelect" title="提示词模板"></select><div class="side-actions"><button id="clearBtn">清空当前对话</button><button id="exportBtn">导出</button></div></div>
+      <div class="sidebar-footer"><button class="theme-toggle" id="themeToggle" type="button">🌙 深色模式</button><label for="templateSelect">学习模式</label><select id="templateSelect" title="提示词模板"></select><button class="manage-templates" id="manageTemplatesBtn" type="button">⚙ 管理模板</button><div class="side-actions"><button id="clearBtn">清空当前对话</button><button id="exportBtn">导出</button></div></div>
     </aside>
     <div class="sidebar-resizer" id="sidebarResizer" role="separator" aria-label="调整侧栏宽度" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="520" aria-valuenow="292" tabindex="0" title="拖动调整宽度，双击恢复默认"></div>
 
@@ -50,6 +51,26 @@
     <button data-action="export-txt">纯文本 (.txt)</button>
     <button data-action="export-json">JSON (.json)</button>
   </div>
+
+  <div class="modal-backdrop" id="templateModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="templateModalTitle">
+      <header class="modal-header"><h3 id="templateModalTitle">提示词模板管理</h3><button class="modal-close" id="templateModalClose" aria-label="关闭">×</button></header>
+      <div class="modal-body">
+        <div class="tpl-list" id="templateList"></div>
+        <form class="tpl-form" id="templateForm">
+          <h4 id="templateFormTitle">新增模板</h4>
+          <label>模板 ID<input id="tplId" type="text" placeholder="例如 exam_coach" autocomplete="off" /></label>
+          <label>模板名称<input id="tplName" type="text" placeholder="例如 考试教练" autocomplete="off" /></label>
+          <label>角色设定<textarea id="tplRole" rows="3" placeholder="设定学习助手身份与语气..."></textarea></label>
+          <label>回答约束（每行一条）<textarea id="tplConstraints" rows="3" placeholder="知识库无信息时须拒绝编造"></textarea></label>
+          <label class="tpl-default"><input id="tplDefault" type="checkbox" /> 设为默认模板</label>
+          <div class="tpl-actions"><button type="submit" id="tplSaveBtn">保存</button><button type="button" id="tplResetBtn">新增 / 重置</button></div>
+          <p class="tpl-msg" id="tplMsg"></p>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <script src="/js/markdown.js"></script>
   <script src="/js/app.js"></script>
 </body>

@@ -1,6 +1,6 @@
 "use strict";
 
-const state = { sessionId: null, attachment: null };
+const state = { sessionId: null, attachment: null, templates: [], templateEditingId: null };
 const $ = (id) => document.getElementById(id);
 function escapeHtml(text) { const div = document.createElement("div"); div.textContent = text == null ? "" : String(text); return div.innerHTML; }
 async function api(path, options) {
@@ -138,11 +138,89 @@ function initSidebarResizer() {
   resizer.addEventListener("keydown", (event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setWidth(sidebar.getBoundingClientRect().width + (event.key === "ArrowLeft" ? -16 : 16)); } });
 }
 
+function tplMsg(text, isError) { const el = $("tplMsg"); el.textContent = text || ""; el.style.color = isError ? "#d9534f" : ""; }
+function resetTemplateForm() {
+  state.templateEditingId = null;
+  $("templateFormTitle").textContent = "新增模板";
+  $("tplId").value = ""; $("tplId").disabled = false;
+  $("tplName").value = ""; $("tplRole").value = "";
+  $("tplConstraints").value = ""; $("tplDefault").checked = false;
+  tplMsg("");
+}
+function fillTemplateForm(tpl) {
+  state.templateEditingId = tpl.template_id;
+  $("templateFormTitle").textContent = "编辑模板：" + tpl.name;
+  $("tplId").value = tpl.template_id; $("tplId").disabled = true;
+  $("tplName").value = tpl.name || "";
+  $("tplRole").value = tpl.role_setting || "";
+  $("tplConstraints").value = (tpl.constraints || []).join("\n");
+  $("tplDefault").checked = Boolean(tpl.is_default);
+  tplMsg("");
+}
+function renderTemplateList(items) {
+  const box = $("templateList"); box.innerHTML = "";
+  if (!items.length) { box.innerHTML = '<div class="tpl-empty">暂无模板</div>'; return; }
+  items.forEach((tpl) => {
+    const row = document.createElement("div"); row.className = "tpl-item";
+    const info = document.createElement("div"); info.className = "tpl-item-info";
+    const badge = tpl.is_default ? ' <span class="tpl-badge">默认</span>' : "";
+    info.innerHTML = "<strong>" + escapeHtml(tpl.name) + "</strong>" + badge + "<small>" + escapeHtml(tpl.template_id) + "</small>";
+    const ops = document.createElement("div"); ops.className = "tpl-item-ops";
+    const edit = document.createElement("button"); edit.type = "button"; edit.textContent = "编辑";
+    edit.onclick = () => fillTemplateForm(tpl);
+    const del = document.createElement("button"); del.type = "button"; del.textContent = "删除";
+    del.disabled = Boolean(tpl.is_default); del.title = tpl.is_default ? "默认模板不可删除" : "删除模板";
+    del.onclick = () => deleteTemplate(tpl);
+    ops.append(edit, del); row.append(info, ops); box.appendChild(row);
+  });
+}
+async function loadTemplateList() {
+  const data = await apiJson("/api/templates"); const items = data.items || [];
+  state.templates = items; renderTemplateList(items); return items;
+}
+async function openTemplateManager() {
+  resetTemplateForm(); $("templateModal").hidden = false;
+  try { await loadTemplateList(); } catch (err) { tplMsg("加载模板失败：" + err.message, true); }
+}
+function closeTemplateManager() { $("templateModal").hidden = true; }
+async function saveTemplate(event) {
+  event.preventDefault();
+  const template_id = state.templateEditingId || $("tplId").value.trim();
+  if (!template_id) { tplMsg("请填写模板 ID", true); return; }
+  const name = $("tplName").value.trim();
+  if (!name) { tplMsg("请填写模板名称", true); return; }
+  const role_setting = $("tplRole").value.trim();
+  if (!role_setting) { tplMsg("请填写角色设定", true); return; }
+  const constraints = $("tplConstraints").value.split("\n").map((line) => line.trim()).filter(Boolean);
+  const payload = { template_id, name, role_setting, constraints, is_default: $("tplDefault").checked };
+  const editing = Boolean(state.templateEditingId);
+  const url = "/api/templates" + (editing ? "/" + encodeURIComponent(template_id) : "");
+  const options = { method: editing ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) };
+  try {
+    await apiJson(url, options);
+    await loadTemplates(); await loadTemplateList(); resetTemplateForm(); tplMsg("已保存");
+  } catch (err) { tplMsg("保存失败：" + err.message, true); }
+}
+async function deleteTemplate(tpl) {
+  if (!window.confirm('确定删除模板“' + tpl.name + '”吗？')) return;
+  try {
+    await apiJson("/api/templates/" + encodeURIComponent(tpl.template_id), { method: "DELETE" });
+    await loadTemplates(); await loadTemplateList();
+    if (state.templateEditingId === tpl.template_id) resetTemplateForm();
+    tplMsg("已删除");
+  } catch (err) { tplMsg("删除失败：" + err.message, true); }
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   loadApiConfig(); initTheme(); initSidebarResizer();
   $("sessionMenu").addEventListener("click", (event) => { const action = event.target.dataset.action; if (!action || !menuSession) return; const session = { ...menuSession }; if (action === "rename") renameSession(session); else if (action === "pin") togglePin(session); else if (action.startsWith("export-")) exportSession(action.slice(7), session.session_id); });
   document.addEventListener("click", hideSessionMenu); document.addEventListener("scroll", hideSessionMenu, true); window.addEventListener("resize", hideSessionMenu);
   $("sendBtn").onclick = sendQuestion; $("newSessionBtn").onclick = createSession; $("clearBtn").onclick = clearHistory; $("exportBtn").onclick = exportSession; $("templateSelect").onchange = switchTemplate; $("saveSettingsBtn").onclick = saveApiConfig; $("attachBtn").onclick = () => $("pdfInput").click(); $("pdfInput").onchange = (e) => uploadPdf(e.target.files[0]); $("removeAttachment").onclick = removeAttachment;
+  $("manageTemplatesBtn").onclick = openTemplateManager;
+  $("templateModalClose").onclick = closeTemplateManager;
+  $("tplResetBtn").onclick = resetTemplateForm;
+  $("templateForm").addEventListener("submit", saveTemplate);
+  $("templateModal").addEventListener("click", (event) => { if (event.target === $("templateModal")) closeTemplateManager(); });
   $("settingsToggle").onclick = () => { const open = $("settingsPanel").hidden; $("settingsPanel").hidden = !open; $("settingsToggle").setAttribute("aria-expanded", String(open)); $("settingsArrow").textContent = open ? "⌃" : "⌄"; };
   $("menuBtn").onclick = () => { $("sidebar").classList.add("open"); $("sidebarBackdrop").classList.add("show"); }; $("sidebarBackdrop").onclick = closeSidebar;
   $("questionInput").addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendQuestion(); } });

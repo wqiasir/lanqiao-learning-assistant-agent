@@ -62,6 +62,10 @@ class TemplateCrudTest(unittest.TestCase):
         self.assertEqual(created.status_code, 200)
         self.assertIn("exam", self._ids())
 
+        exam = next(i for i in self.client.get("/api/templates").json()["data"]["items"] if i["template_id"] == "exam")
+        self.assertEqual(exam["role_setting"], "教练")
+        self.assertEqual(exam["constraints"], ["清晰"])
+
         updated = self.client.put("/api/templates/exam", json=self._payload("exam", "考试教练V2"))
         self.assertEqual(updated.status_code, 200)
         self.assertEqual(updated.json()["data"]["name"], "考试教练V2")

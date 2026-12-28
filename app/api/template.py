@@ -47,6 +47,8 @@ def list_templates():
             "template_id": t["template_id"],
             "name": t["name"],
             "role_summary": str(t.get("role_setting", ""))[:30],
+            "role_setting": str(t.get("role_setting", "")),
+            "constraints": list(t.get("constraints", [])),
             "is_default": bool(t.get("is_default", False)),
         }
         for t in _load_templates()
