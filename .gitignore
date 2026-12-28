@@ -65,6 +65,11 @@ data/knowledge_base/*
 !data/knowledge_base/.gitkeep
 !data/knowledge_base/python_basics.md
 !data/knowledge_base/fastapi_guide.md
+!data/knowledge_base/llm_basics.md
+!data/knowledge_base/data_structures.md
+!data/knowledge_base/http_basics.md
+!data/knowledge_base/sql_basics.md
+!data/knowledge_base/study_methods.md
 
 # ===== IDE / 编辑器 =====
 .idea/

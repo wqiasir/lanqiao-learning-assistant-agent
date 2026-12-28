@@ -90,7 +90,7 @@ uvicorn app.main:app --reload
 - `AgentOrchestrator` 已实现多轮工具调用循环、错误结果回喂、最多 5 轮限制、决策摘要和工具耗时记录；
 - `/api/chat` 已接入真实 Agent，前端可展示回答、决策摘要和工具调用记录；
 - 支持 PDF 上传阅读、会话重命名/置顶/删除、多格式导出（Markdown/TXT/JSON）、提示词模板管理与 Python 代码静态解释；
-- 提供两份演示知识库文档；测试通过 Fake LLM 覆盖完整工具调用链路，无需 API Key。
+- 内置 7 份演示知识库文档（Python、FastAPI、大模型基础、数据结构、HTTP、SQL、学习方法），可直接演示文档检索与依据资料作答；测试通过 Fake LLM 覆盖完整工具调用链路，无需 API Key。
 
 会话已自动保存到 `data/sessions/*.json`，重启后可在页面恢复。问答支持 SSE 流式输出，思考过程、工具调用与回答会实时逐块推送。
 
