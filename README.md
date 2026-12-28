@@ -6,9 +6,9 @@
 ## 项目简介
 
 本项目是一个「学习助手 Agent」系统：学习者在 Web 页面提出学习问题，Agent 不仅能聊天答疑，
-还能自主判断是否需要调用工具（计算器、本地文档检索、代码解释），并在回答中展示思考过程与
-工具调用记录；支持多轮会话记忆、会话新建/清空/重命名/置顶/导出，可上传 PDF 结合资料答疑，
-并通过知识库无信息时拒答来抑制幻觉。
+还能自主判断是否需要调用工具（计算器、本地文档检索、代码解释），并实时展示思考过程与
+工具调用记录、以 Markdown 渲染回答；支持多轮会话记忆、会话新建/清空/重命名/置顶/导出，
+可上传 PDF 结合资料答疑，并通过知识库无信息时拒答来抑制幻觉。
 
 ## 核心功能
 
@@ -20,9 +20,11 @@
 | 会话管理增强 | 重命名、置顶、删除会话，多格式导出（Markdown / TXT / JSON） |
 | PDF 资料阅读 | 上传 PDF 自动提取正文，结合资料总结与答疑（仅用于本轮问答，不落盘） |
 | Web 交互页面 | 输入问题、展示对话与思考过程/工具调用记录、会话操作入口 |
-| 异常处理 | 模型调用失败、工具参数错误等给出可读提示 |
-| 拓展能力 | 代码解释工具、会话导出、提示词模板管理 |
+| AI 回答渲染 | 回答以 Markdown 渲染（标题/列表/代码块/表格等，离线安全、防 XSS） |
 | 实时流式输出 | 思考过程、工具调用与回答分块经 SSE 实时推送 |
+| 配置管理 | 默认展示服务端 `.env` 当前配置（Key 掩码）；前端修改仅临时生效并弹框提示 |
+| 异常处理 | 模型调用失败、工具参数错误等给出可读提示 |
+| 拓展能力 | 代码解释工具、会话导出、提示词模板管理（含前端增删改查弹窗） |
 | 界面体验 | 深色模式、响应式侧栏、可拖拽侧栏宽度 |
 
 ## 技术栈
@@ -40,7 +42,7 @@ project/
 ├── app/
 │   ├── main.py                 # FastAPI 应用入口
 │   ├── config.py               # 环境变量配置加载
-│   ├── api/                    # 接口层：chat/files/session/template/export/deps
+│   ├── api/                    # 接口层：chat/files/session/template/export/config/deps
 │   ├── core/                   # Agent 核心：agent/llm_client/prompt/exceptions
 │   ├── tools/                  # 工具层：base/registry/calculator/doc_retriever/code_explainer
 │   ├── memory/                 # 会话记忆层：session_manager/storage
@@ -88,15 +90,17 @@ uvicorn app.main:app --reload
 - `LLMClient` 通过 LangChain `ChatOpenAI` 接入任意 OpenAI 兼容模型，支持 Function Calling、超时与重试；
 - 计算器使用 AST 白名单求值，禁止 `eval/exec`；文档检索支持本地 Markdown/TXT 分块和 BM25 排序；
 - `AgentOrchestrator` 已实现多轮工具调用循环、错误结果回喂、最多 5 轮限制、决策摘要和工具耗时记录；
-- `/api/chat` 已接入真实 Agent，前端可展示回答、决策摘要和工具调用记录；
-- 支持 PDF 上传阅读、会话重命名/置顶/删除、多格式导出（Markdown/TXT/JSON）、提示词模板管理与 Python 代码静态解释；
+- `/api/chat` 已接入真实 Agent，前端可展示回答、决策摘要和工具调用记录，并以 Markdown 渲染回答；问答支持 SSE 流式输出（thinking/tool_call/answer/done 实时推送）；
+- 支持 PDF 上传阅读、会话重命名/置顶/删除、多格式导出（Markdown/TXT/JSON）、提示词模板管理（前端可增删改查）与 Python 代码静态解释；
+- 新增 `GET /api/config` 展示服务端 `.env` 当前配置（Key 掩码）；前端默认显示该配置，手动修改会提示“仅临时生效，永久生效请配置 `.env`”；
 - 内置 7 份演示知识库文档（Python、FastAPI、大模型基础、数据结构、HTTP、SQL、学习方法），可直接演示文档检索与依据资料作答；测试通过 Fake LLM 覆盖完整工具调用链路，无需 API Key。
 
-会话已自动保存到 `data/sessions/*.json`，重启后可在页面恢复。问答支持 SSE 流式输出，思考过程、工具调用与回答会实时逐块推送。
+会话已自动保存到 `data/sessions/*.json`，重启后可在页面恢复。
 
 ### 运行测试
 
 ```bash
+python -m pytest -q          # 单元 + 接口测试（无需 API Key）
 python -m unittest discover -s tests -v
 python -m unittest tests.smoke_check -v
 ```
