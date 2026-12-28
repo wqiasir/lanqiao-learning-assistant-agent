@@ -7,7 +7,8 @@
 
 本项目是一个「学习助手 Agent」系统：学习者在 Web 页面提出学习问题，Agent 不仅能聊天答疑，
 还能自主判断是否需要调用工具（计算器、本地文档检索、代码解释），并在回答中展示思考过程与
-工具调用记录；支持多轮会话记忆、会话新建/清空/导出，并通过知识库无信息时拒答来抑制幻觉。
+工具调用记录；支持多轮会话记忆、会话新建/清空/重命名/置顶/导出，可上传 PDF 结合资料答疑，
+并通过知识库无信息时拒答来抑制幻觉。
 
 ## 核心功能
 
@@ -16,15 +17,18 @@
 | 角色化对话与幻觉抑制 | 以学习助手身份回答，知识库无依据时明确拒答，不编造 |
 | 工具调用（Function-Calling） | 自主决策调用计算器、本地文档检索工具（代码解释为拓展） |
 | 会话记忆 | 多轮上下文、新建会话、清空历史、按首问总结命名会话文件 |
+| 会话管理增强 | 重命名、置顶、删除会话，多格式导出（Markdown / TXT / JSON） |
+| PDF 资料阅读 | 上传 PDF 自动提取正文，结合资料总结与答疑（仅用于本轮问答，不落盘） |
 | Web 交互页面 | 输入问题、展示对话与思考过程/工具调用记录、会话操作入口 |
 | 异常处理 | 模型调用失败、工具参数错误等给出可读提示 |
-| 拓展能力 | 会话导出、提示词模板管理 |
+| 拓展能力 | 代码解释工具、会话导出、提示词模板管理 |
+| 界面体验 | 深色模式、响应式侧栏、可拖拽侧栏宽度 |
 
 ## 技术栈
 
 - Python 3.10+
 - FastAPI + Uvicorn（Web 服务）
-- LangChain（Agent 编排，后续阶段接入）
+- LangChain（ChatOpenAI 编排，已接入大模型与 Function-Calling）
 - 外部大模型 API（通过环境变量配置）
 - Pydantic / pydantic-settings（数据模型与配置）
 
@@ -35,7 +39,7 @@ project/
 ├── app/
 │   ├── main.py                 # FastAPI 应用入口
 │   ├── config.py               # 环境变量配置加载
-│   ├── api/                    # 接口层：chat/session/template/export/deps
+│   ├── api/                    # 接口层：chat/files/session/template/export/deps
 │   ├── core/                   # Agent 核心：agent/llm_client/prompt/exceptions
 │   ├── tools/                  # 工具层：base/registry/calculator/doc_retriever/code_explainer
 │   ├── memory/                 # 会话记忆层：session_manager/storage
@@ -78,15 +82,16 @@ uvicorn app.main:app --reload
 
 ## 当前阶段说明
 
-当前已完成 **可联调的核心 MVP**：
+当前已完成 **可联调的核心 MVP**，覆盖项目 A 的全部基础功能与三项拓展加分：
 
 - `LLMClient` 通过 LangChain `ChatOpenAI` 接入任意 OpenAI 兼容模型，支持 Function Calling、超时与重试；
 - 计算器使用 AST 白名单求值，禁止 `eval/exec`；文档检索支持本地 Markdown/TXT 分块和 BM25 排序；
 - `AgentOrchestrator` 已实现多轮工具调用循环、错误结果回喂、最多 5 轮限制、决策摘要和工具耗时记录；
 - `/api/chat` 已接入真实 Agent，前端可展示回答、决策摘要和工具调用记录；
+- 支持 PDF 上传阅读、会话重命名/置顶/删除、多格式导出（Markdown/TXT/JSON）、提示词模板管理与 Python 代码静态解释；
 - 提供两份演示知识库文档；测试通过 Fake LLM 覆盖完整工具调用链路，无需 API Key。
 
-会话已自动保存到 `data/sessions/*.json`，重启后可在页面恢复；支持完整 Markdown 导出、提示词模板 CRUD 和 Python 代码静态解释。SSE 流式输出仍待后续实现。
+会话已自动保存到 `data/sessions/*.json`，重启后可在页面恢复。SSE 流式输出仍待后续实现。
 
 ### 运行测试
 

@@ -12,7 +12,7 @@
 
 | 组件 | 当前实现 |
 |---|---|
-| Web 页面 | 问答、历史会话恢复、新建/清空/导出、模板切换、决策摘要与工具记录展示 |
+| Web 页面 | 问答、历史会话恢复、新建/清空/重命名/置顶/删除/导出、模板切换、PDF 上传、决策摘要与工具记录展示、深色模式 |
 | Chat API | 统一响应信封；非流式问答已接入 Agent，SSE 仍为后续扩展 |
 | AgentOrchestrator | 组装历史与系统提示词，执行最多 5 轮 Function-Calling 循环，将工具结果回喂模型 |
 | LLMClient | LangChain ChatOpenAI、工具 Schema 转换、超时/重试、厂商异常归一化 |
@@ -23,8 +23,9 @@
 | CodeExplainerTool | Python AST 静态结构解释；不执行代码；其他语言提供文本统计 |
 | SessionManager | 内存索引、变更后自动落盘、清空/继续提问、模板绑定 |
 | SessionStorage | 首问摘要 + session_id 文件命名、原子替换、启动恢复、损坏文件隔离 |
+| Files API | 校验并解析上传的 PDF（≤10 MB、≤5 万字），提取正文供本轮问答，不在服务端留存文件 |
 | Template API | 模板列表、新增、修改、删除和会话切换；默认模板不可删除 |
-| Export API | 导出完整 Markdown，含消息、工具参数、结果、状态与耗时 |
+| Export API | 导出会话，支持 Markdown / TXT / JSON，含消息、工具参数、结果、状态与耗时 |
 
 ## 3. 问答主流程
 
