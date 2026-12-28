@@ -20,11 +20,11 @@
       <section class="side-section settings-section">
         <button class="section-toggle" id="settingsToggle" aria-expanded="false"><span>API 配置</span><span id="settingsArrow">⌄</span></button>
         <div class="settings-panel" id="settingsPanel" hidden>
-          <label>API 地址<input id="apiBaseUrl" type="url" placeholder="https://api.openai.com/v1" autocomplete="off" /></label>
-          <label>模型名称<input id="apiModel" type="text" placeholder="gpt-4o-mini" autocomplete="off" /></label>
-          <label>API Key<input id="apiKey" type="password" placeholder="sk-..." autocomplete="off" /></label>
+          <label>API 地址<input id="apiBaseUrl" type="url" placeholder="留空则使用服务端配置" autocomplete="off" /></label>
+          <label>模型名称<input id="apiModel" type="text" placeholder="留空则使用服务端配置" autocomplete="off" /></label>
+          <label>API Key<input id="apiKey" type="password" placeholder="已由服务端配置，留空则不覆盖" autocomplete="off" /></label>
           <button class="save-settings" id="saveSettingsBtn">保存配置</button>
-          <p class="settings-note">配置仅保存在此浏览器中，留空则使用服务器默认配置。</p>
+          <p class="settings-note">默认显示服务端 .env 当前生效配置；在此修改仅临时生效，永久生效请修改 .env 文件。</p>
         </div>
       </section>
       <div class="sidebar-footer"><button class="theme-toggle" id="themeToggle" type="button">🌙 深色模式</button><label for="templateSelect">学习模式</label><select id="templateSelect" title="提示词模板"></select><button class="manage-templates" id="manageTemplatesBtn" type="button">⚙ 管理模板</button><div class="side-actions"><button id="clearBtn">清空当前对话</button><button id="exportBtn">导出</button></div></div>

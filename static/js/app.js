@@ -1,6 +1,6 @@
 "use strict";
 
-const state = { sessionId: null, attachment: null, templates: [], templateEditingId: null };
+const state = { sessionId: null, attachment: null, templates: [], templateEditingId: null, apiConfigDirty: false, serverApiKeyMask: "", apiConfigSnapshot: null };
 const $ = (id) => document.getElementById(id);
 function escapeHtml(text) { const div = document.createElement("div"); div.textContent = text == null ? "" : String(text); return div.innerHTML; }
 async function api(path, options) {
@@ -12,10 +12,52 @@ async function apiJson(path, options) { return (await (await api(path, options))
 function setStatus(text) { $("statusText").textContent = text || ""; }
 function closeSidebar() { $("sidebar").classList.remove("open"); $("sidebarBackdrop").classList.remove("show"); }
 function getApiConfig() { return { base_url: $("apiBaseUrl").value.trim(), model: $("apiModel").value.trim(), api_key: $("apiKey").value.trim() }; }
-function loadApiConfig() {
-  try { const config = JSON.parse(localStorage.getItem("learningAssistantApi") || "{}"); $("apiBaseUrl").value = config.base_url || ""; $("apiModel").value = config.model || ""; $("apiKey").value = config.api_key || ""; } catch (_) {}
+function snapshotApiConfig() { return getApiConfig(); }
+function restoreApiConfig() {
+  const snap = state.apiConfigSnapshot; if (!snap) return;
+  $("apiBaseUrl").value = snap.base_url; $("apiModel").value = snap.model; $("apiKey").value = snap.api_key;
 }
-function saveApiConfig() { localStorage.setItem("learningAssistantApi", JSON.stringify(getApiConfig())); setStatus("API 配置已保存"); }
+function buildApiConfigPayload() {
+  if (!state.apiConfigDirty) return null;
+  const base_url = $("apiBaseUrl").value.trim();
+  const model = $("apiModel").value.trim();
+  let api_key = $("apiKey").value.trim();
+  if (api_key && api_key === state.serverApiKeyMask) api_key = "";
+  if (!(base_url || model || api_key)) return null;
+  return { base_url, model, api_key };
+}
+function onApiConfigEdit(event) {
+  if (state.apiConfigDirty) return;
+  const proceed = window.confirm("该配置仅临时生效，若要永久生效请配置 .env 文件，是否继续修改？");
+  if (!proceed) { restoreApiConfig(); if (event && event.target) event.target.blur(); return; }
+  state.apiConfigDirty = true;
+}
+async function loadApiConfig() {
+  let local = null;
+  try { local = JSON.parse(localStorage.getItem("learningAssistantApi") || "null"); } catch (_) { local = null; }
+  if (local && (local.base_url || local.model || local.api_key)) {
+    state.apiConfigDirty = true;
+    $("apiBaseUrl").value = local.base_url || "";
+    $("apiModel").value = local.model || "";
+    $("apiKey").value = local.api_key || "";
+  } else {
+    try {
+      const cfg = await apiJson("/api/config");
+      state.serverApiKeyMask = cfg.api_key_masked || "";
+      $("apiBaseUrl").value = cfg.base_url || "";
+      $("apiModel").value = cfg.model || "";
+      $("apiKey").value = cfg.api_key_masked || "";
+    } catch (_) {}
+  }
+  state.apiConfigSnapshot = snapshotApiConfig();
+}
+function saveApiConfig() {
+  const api_key = ($("apiKey").value.trim() === state.serverApiKeyMask) ? "" : $("apiKey").value.trim();
+  const config = { base_url: $("apiBaseUrl").value.trim(), model: $("apiModel").value.trim(), api_key };
+  localStorage.setItem("learningAssistantApi", JSON.stringify(config));
+  state.apiConfigSnapshot = snapshotApiConfig();
+  setStatus("API 配置已保存（仅本浏览器临时生效，永久生效请配置 .env）");
+}
 async function loadTemplates() {
   const data = await apiJson("/api/templates"); const select = $("templateSelect"); select.innerHTML = "";
   (data.items || []).forEach((tpl) => { const opt = document.createElement("option"); opt.value = tpl.template_id; opt.textContent = tpl.name; opt.selected = Boolean(tpl.is_default); select.appendChild(opt); });
@@ -116,9 +158,9 @@ function parseSseBlock(raw) {
   try { return { event, data: JSON.parse(dataLines.join("\n")) }; } catch (_) { return null; }
 }
 async function streamChat(sessionId, message, attachment) {
-  const config = getApiConfig();
+  const config = buildApiConfigPayload();
   const payload = { session_id: sessionId, message, template_id: $("templateSelect").value, stream: true, document_context: attachment ? { filename: attachment.filename, content: attachment.text } : null };
-  if (config.base_url || config.model || config.api_key) payload.api_config = config;
+  if (config) payload.api_config = config;
   const resp = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
   if (!resp.ok || !resp.body) { let msg = "请求失败"; try { const body = await resp.json(); msg = body.message || body.detail || msg; } catch (_) {} throw new Error(msg); }
   const reader = resp.body.getReader(); const decoder = new TextDecoder("utf-8");
@@ -254,7 +296,8 @@ async function deleteTemplate(tpl) {
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
-  loadApiConfig(); initTheme(); initSidebarResizer();
+  await loadApiConfig(); initTheme(); initSidebarResizer();
+  ["apiBaseUrl", "apiModel", "apiKey"].forEach((id) => $(id).addEventListener("change", onApiConfigEdit));
   $("sessionMenu").addEventListener("click", (event) => { const action = event.target.dataset.action; if (!action || !menuSession) return; const session = { ...menuSession }; if (action === "rename") renameSession(session); else if (action === "pin") togglePin(session); else if (action.startsWith("export-")) exportSession(action.slice(7), session.session_id); });
   document.addEventListener("click", hideSessionMenu); document.addEventListener("scroll", hideSessionMenu, true); window.addEventListener("resize", hideSessionMenu);
   $("sendBtn").onclick = sendQuestion; $("newSessionBtn").onclick = createSession; $("clearBtn").onclick = clearHistory; $("exportBtn").onclick = exportSession; $("templateSelect").onchange = switchTemplate; $("saveSettingsBtn").onclick = saveApiConfig; $("attachBtn").onclick = () => $("pdfInput").click(); $("pdfInput").onchange = (e) => uploadPdf(e.target.files[0]); $("removeAttachment").onclick = removeAttachment;

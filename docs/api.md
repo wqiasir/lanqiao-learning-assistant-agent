@@ -27,6 +27,7 @@
 | 修改模板 | PUT | `/api/templates/{template_id}` | 修改提示词模板 | 实验 |
 | 删除模板 | DELETE | `/api/templates/{template_id}` | 删除提示词模板（默认模板不可删） | 实验 |
 | 切换模板 | PUT | `/api/sessions/{session_id}/template` | 为会话切换提示词模板 | 实验 |
+| 服务端配置 | GET | `/api/config` | 查看服务端当前生效的模型配置（Key 掩码） | 稳定 |
 | 健康检查 | GET | `/api/health` | 探活与依赖状态 | 稳定 |
 
 ## 详细说明
@@ -122,6 +123,15 @@
 
 ```json
 { "code": 0, "message": "ok", "data": { "status": "ok", "llm_available": false } }
+```
+
+### 11. 服务端配置 `GET /api/config`
+
+返回服务端 `.env` 当前生效的模型配置，密钥仅以掩码返回、不泄露明文：
+
+```json
+{ "code": 0, "message": "ok",
+  "data": { "base_url": "https://api.deepseek.com/v1", "model": "deepseek-chat", "api_key_set": true, "api_key_masked": "********" } }
 ```
 
 ## 错误码表

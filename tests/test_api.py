@@ -188,5 +188,32 @@ class ChatStreamApiTest(unittest.TestCase):
         self.assertIn("event: done", resp.text)
 
 
+class ConfigApiTest(unittest.TestCase):
+    """配置查询接口：返回模型配置且不泄露明文密钥。"""
+
+    def test_returns_config_without_plaintext_key(self) -> None:
+        from app.config import Settings
+        import app.api.config as config_api
+
+        settings = Settings(_env_file=None, llm_api_key="secret-key-123", llm_base_url="https://x/v1", llm_model="m1")
+        with patch.object(config_api, "get_settings", return_value=settings):
+            data = TestClient(app).get("/api/config").json()["data"]
+        self.assertEqual(data["base_url"], "https://x/v1")
+        self.assertEqual(data["model"], "m1")
+        self.assertTrue(data["api_key_set"])
+        self.assertEqual(data["api_key_masked"], "********")
+        self.assertNotIn("secret-key-123", str(data))
+
+    def test_no_key_case(self) -> None:
+        from app.config import Settings
+        import app.api.config as config_api
+
+        settings = Settings(_env_file=None, llm_api_key=None)
+        with patch.object(config_api, "get_settings", return_value=settings):
+            data = TestClient(app).get("/api/config").json()["data"]
+        self.assertFalse(data["api_key_set"])
+        self.assertEqual(data["api_key_masked"], "")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
