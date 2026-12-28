@@ -163,5 +163,30 @@ class ExportFormatTest(unittest.TestCase):
         self.assertEqual(len(body["messages"]), 2)
 
 
+class ChatStreamApiTest(unittest.TestCase):
+    """流式问答接口：返回 SSE 事件流。"""
+
+    def test_stream_returns_sse_events(self) -> None:
+        manager = SessionManager(persist=False)
+        session_id = manager.create_session().session_id
+
+        class FakeOrchestrator:
+            def stream(self, **_kwargs):
+                yield {"event": "thinking", "data": {"text": "思考中"}}
+                yield {"event": "answer", "data": {"delta": "你好"}}
+                yield {"event": "done", "data": {"session_id": session_id, "answer": "你好", "thinking": ["思考中"], "tool_calls": []}}
+
+        with (
+            patch("app.api.chat.get_session_manager", return_value=manager),
+            patch("app.api.chat.get_orchestrator", return_value=FakeOrchestrator()),
+        ):
+            resp = TestClient(app).post("/api/chat", json={"session_id": session_id, "message": "hi", "stream": True})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("text/event-stream", resp.headers["content-type"])
+        self.assertIn("event: thinking", resp.text)
+        self.assertIn("event: answer", resp.text)
+        self.assertIn("event: done", resp.text)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

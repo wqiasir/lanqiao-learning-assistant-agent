@@ -13,7 +13,7 @@
 | 组件 | 当前实现 |
 |---|---|
 | Web 页面 | 问答、历史会话恢复、新建/清空/重命名/置顶/删除/导出、模板切换、PDF 上传、决策摘要与工具记录展示、深色模式 |
-| Chat API | 统一响应信封；非流式问答已接入 Agent，SSE 仍为后续扩展 |
+| Chat API | 统一响应信封；问答已接入 Agent，支持 `stream=true` 的 SSE 流式推送 |
 | AgentOrchestrator | 组装历史与系统提示词，执行最多 5 轮 Function-Calling 循环，将工具结果回喂模型 |
 | LLMClient | LangChain ChatOpenAI、工具 Schema 转换、超时/重试、厂商异常归一化 |
 | PromptBuilder | 角色与约束装配；检索无结果时要求明确拒答，禁止虚构来源 |
@@ -50,4 +50,4 @@
 
 ## 5. 扩展点
 
-新增工具只需继承 `BaseTool` 并注册到 `ToolRegistry`；新增模型供应商只需调整 `.env` 的 OpenAI 兼容配置。后续可增加向量检索、SSE 流式输出和数据库会话存储。
+新增工具只需继承 `BaseTool` 并注册到 `ToolRegistry`；新增模型供应商只需调整 `.env` 的 OpenAI 兼容配置。后续可增加向量检索和数据库会话存储。

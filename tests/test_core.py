@@ -118,6 +118,38 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(ctx.exception.code, ErrorCode.INVALID_INPUT)
 
 
+class AgentStreamTest(unittest.TestCase):
+    def setUp(self):
+        self.sessions = SessionManager(persist=False)
+        self.session_id = self.sessions.create_session().session_id
+        self.registry = ToolRegistry()
+        self.registry.register(CalculatorTool())
+
+    def test_stream_events_and_answer(self):
+        llm = FakeLLM([
+            {"content": "", "tool_calls": [{"id": "c1", "name": "calculator", "arguments": {"expression": "1+1"}}]},
+            {"content": "1+1=2。", "tool_calls": []},
+        ])
+        agent = AgentOrchestrator(llm_client=llm, tool_registry=self.registry, session_manager=self.sessions)
+        events = list(agent.stream(self.session_id, "1 加 1 等于多少"))
+        types = [event["event"] for event in events]
+        self.assertIn("thinking", types)
+        self.assertIn("tool_call", types)
+        self.assertIn("answer", types)
+        self.assertEqual(types[-1], "done")
+        answer = "".join(e["data"]["delta"] for e in events if e["event"] == "answer")
+        self.assertEqual(answer, "1+1=2。")
+        done = events[-1]["data"]
+        self.assertEqual(done["answer"], "1+1=2。")
+        self.assertEqual(done["tool_calls"][0]["tool_name"], "calculator")
+
+    def test_stream_error_on_empty(self):
+        agent = AgentOrchestrator(llm_client=FakeLLM([]), tool_registry=self.registry, session_manager=self.sessions)
+        events = list(agent.stream(self.session_id, "   "))
+        self.assertEqual(events[0]["event"], "error")
+        self.assertEqual(events[0]["data"]["code"], "INVALID_INPUT")
+
+
 class LLMConfigurationTest(unittest.TestCase):
     def test_missing_key_returns_friendly_error(self):
         client = LLMClient()

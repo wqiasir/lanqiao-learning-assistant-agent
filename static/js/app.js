@@ -98,17 +98,59 @@ async function uploadPdf(file) {
   catch (err) { removeAttachment(); setStatus("PDF 解析失败：" + err.message); }
   finally { $("attachBtn").disabled = false; }
 }
+function upsertProcess(wrapper, thinking, toolCalls) {
+  let box = wrapper.querySelector(".process");
+  if (!box) { box = document.createElement("div"); box.className = "process"; wrapper.querySelector(".msg-body").appendChild(box); }
+  let html = "";
+  if (thinking && thinking.length) html += '<div class="thought"><strong>决策过程：</strong><ul>' + thinking.map((t) => "<li>" + escapeHtml(t) + "</li>").join("") + "</ul></div>";
+  if (toolCalls && toolCalls.length) html += '<div><strong>工具调用记录：</strong><ul>' + toolCalls.map((tc) => "<li>" + escapeHtml(tc.tool_name) + " → " + escapeHtml(tc.result == null ? "无结果" : tc.result) + " [" + escapeHtml(tc.duration_ms || 0) + "ms]</li>").join("") + "</ul></div>";
+  box.innerHTML = html;
+}
+function parseSseBlock(raw) {
+  let event = "message"; const dataLines = [];
+  raw.split("\n").forEach((line) => {
+    if (line.startsWith("event:")) event = line.slice(6).trim();
+    else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+  });
+  if (!dataLines.length) return null;
+  try { return { event, data: JSON.parse(dataLines.join("\n")) }; } catch (_) { return null; }
+}
+async function streamChat(sessionId, message, attachment) {
+  const config = getApiConfig();
+  const payload = { session_id: sessionId, message, template_id: $("templateSelect").value, stream: true, document_context: attachment ? { filename: attachment.filename, content: attachment.text } : null };
+  if (config.base_url || config.model || config.api_key) payload.api_config = config;
+  const resp = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  if (!resp.ok || !resp.body) { let msg = "请求失败"; try { const body = await resp.json(); msg = body.message || body.detail || msg; } catch (_) {} throw new Error(msg); }
+  const reader = resp.body.getReader(); const decoder = new TextDecoder("utf-8");
+  let buffer = ""; let wrapper = null; let answerText = ""; const thinking = []; const toolCalls = []; let streamError = null;
+  const ensureWrapper = () => { if (!wrapper) wrapper = appendMessage("assistant", ""); return wrapper; };
+  const renderAnswer = () => { if (!wrapper) return; const target = wrapper.querySelector(".msg-content"); if (target) target.innerHTML = window.renderMarkdown(answerText); $("chatArea").scrollTop = $("chatArea").scrollHeight; };
+  const handle = (evt) => {
+    if (evt.event === "thinking") { thinking.push(evt.data.text || ""); ensureWrapper(); upsertProcess(wrapper, thinking, toolCalls); }
+    else if (evt.event === "tool_call") { toolCalls.push(evt.data); ensureWrapper(); upsertProcess(wrapper, thinking, toolCalls); }
+    else if (evt.event === "answer") { answerText += evt.data.delta || ""; ensureWrapper(); renderAnswer(); }
+    else if (evt.event === "error") { streamError = evt.data.message || "未知错误"; }
+    else if (evt.event === "done") { if (!wrapper && evt.data.answer) { answerText = evt.data.answer; ensureWrapper(); renderAnswer(); } if (wrapper) upsertProcess(wrapper, evt.data.thinking || thinking, evt.data.tool_calls || toolCalls); }
+  };
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let index;
+    while ((index = buffer.indexOf("\n\n")) >= 0) {
+      const raw = buffer.slice(0, index); buffer = buffer.slice(index + 2);
+      const evt = parseSseBlock(raw); if (evt) handle(evt);
+    }
+  }
+  if (streamError) throw new Error(streamError);
+}
 async function sendQuestion() {
   const input = $("questionInput"); const message = input.value.trim() || (state.attachment ? "请总结这份 PDF 的主要内容，并列出关键知识点。" : "");
   if (!message) { setStatus("请输入问题内容或上传 PDF"); return; }
   if (!state.sessionId) await createSession(); const attachment = state.attachment;
   appendMessage("user", message + (attachment ? "\n📎 " + attachment.filename : "")); input.value = ""; input.style.height = "auto"; removeAttachment(); setStatus("思考中..."); $("sendBtn").disabled = true;
-  try {
-    const config = getApiConfig(); const payload = { session_id: state.sessionId, message, template_id: $("templateSelect").value, stream: false, document_context: attachment ? { filename: attachment.filename, content: attachment.text } : null };
-    if (config.base_url || config.model || config.api_key) payload.api_config = config;
-    const data = await apiJson("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-    const wrapper = appendMessage("assistant", data.answer); appendProcess(wrapper, data.thinking, data.tool_calls); await loadSessions(); setStatus("");
-  } catch (err) { setStatus("请求失败：" + err.message); }
+  try { await streamChat(state.sessionId, message, attachment); await loadSessions(); setStatus(""); }
+  catch (err) { setStatus("请求失败：" + err.message); }
   finally { $("sendBtn").disabled = false; }
 }
 async function clearHistory() { if (!state.sessionId) return; try { await api("/api/sessions/" + state.sessionId + "/messages", { method: "DELETE" }); await openSession(state.sessionId); setStatus("历史已清空"); } catch (err) { setStatus("清空失败：" + err.message); } }
