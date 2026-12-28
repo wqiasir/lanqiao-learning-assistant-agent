@@ -34,7 +34,10 @@ async function loadSessions() {
 function appendMessage(role, content) {
   $("welcome")?.remove(); const area = $("chatArea"); const wrapper = document.createElement("div"); wrapper.className = "msg msg-" + role;
   const avatar = role === "assistant" ? '<div class="avatar">AI</div>' : ""; const roleLabel = role === "user" ? "我" : "学习助手";
-  wrapper.innerHTML = avatar + '<div class="msg-body"><div class="msg-role">' + roleLabel + '</div><div class="msg-content">' + escapeHtml(content) + "</div></div>";
+  const isMarkdown = role === "assistant" && typeof window.renderMarkdown === "function";
+  const bodyHtml = isMarkdown ? window.renderMarkdown(content) : escapeHtml(content);
+  const contentClass = "msg-content" + (isMarkdown ? " msg-md" : "");
+  wrapper.innerHTML = avatar + '<div class="msg-body"><div class="msg-role">' + roleLabel + '</div><div class="' + contentClass + '">' + bodyHtml + "</div></div>";
   area.appendChild(wrapper); area.scrollTop = area.scrollHeight; return wrapper;
 }
 function appendProcess(wrapper, thinking, toolCalls) {
