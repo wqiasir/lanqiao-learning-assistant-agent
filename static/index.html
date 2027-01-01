@@ -11,7 +11,7 @@
 <body>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
-      <div class="brand"><span class="brand-mark">知</span><div><h1>学习助手</h1><p>你的 AI 学习搭档</p></div></div>
+      <div class="brand"><img class="brand-mark" src="/images/learning-assistant-logo.png" alt="Learning Assistant Logo" /><div><h1>学习助手</h1><p>你的 AI 学习搭档</p></div></div>
       <button class="new-session" id="newSessionBtn">＋ 新建会话</button>
       <section class="side-section history-section">
         <div class="section-heading"><h2>对话记录</h2><span id="sessionCount">0</span></div>
@@ -32,7 +32,7 @@
     <div class="sidebar-resizer" id="sidebarResizer" role="separator" aria-label="调整侧栏宽度" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="520" aria-valuenow="292" tabindex="0" title="拖动调整宽度，双击恢复默认"></div>
 
     <main class="chat-panel">
-      <header class="chat-header"><button class="mobile-menu" id="menuBtn" aria-label="打开侧栏">☰</button><div><h2 id="chatTitle">新会话</h2><p>对话 ID：<span id="sessionId">未创建</span></p></div><span class="online-dot">AI 助手</span></header>
+      <header class="chat-header"><button class="mobile-menu" id="menuBtn" aria-label="打开侧栏">☰</button><div><h2 id="chatTitle">新会话</h2><p class="session-id" hidden>对话 ID：<span id="sessionId">未创建</span></p></div><span class="online-dot">AI 助手</span></header>
       <div class="chat-area" id="chatArea"><div class="welcome" id="welcome"><div class="welcome-icon">✦</div><h2>今天想学点什么？</h2><p>输入问题，或上传 PDF 让我帮你阅读、总结和答疑。</p></div></div>
       <footer class="composer-wrap">
         <div class="attachment-preview" id="attachmentPreview" hidden><span class="pdf-icon">PDF</span><div><strong id="attachmentName"></strong><small id="attachmentInfo"></small></div><button id="removeAttachment" aria-label="移除附件">×</button></div>
@@ -42,6 +42,7 @@
     </main>
   </div>
   <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+  <button class="quote-selection" id="quoteSelectionBtn" type="button" aria-label="引用选中文字并提问" hidden>问问我</button>
   <div class="context-menu" id="sessionMenu" hidden>
     <button data-action="rename">重命名</button>
     <button data-action="pin" id="pinMenuItem">置顶对话</button>

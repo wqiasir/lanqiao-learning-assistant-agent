@@ -73,6 +73,61 @@ async function loadSessions() {
   });
   return items;
 }
+function getUserPrompt(wrapper) {
+  return wrapper.dataset.prompt || wrapper.querySelector(".msg-content")?.textContent || "";
+}
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return; }
+  const helper = document.createElement("textarea");
+  helper.value = text; helper.style.position = "fixed"; helper.style.opacity = "0";
+  document.body.appendChild(helper); helper.select();
+  const copied = document.execCommand("copy"); helper.remove();
+  if (!copied) throw new Error("copy failed");
+}
+async function copyUserPrompt(wrapper) {
+  const prompt = getUserPrompt(wrapper);
+  if (!prompt) return;
+  try { await copyTextToClipboard(prompt); setStatus("提示已复制"); }
+  catch (_) { setStatus("复制失败，请手动选择文本复制"); }
+}
+const codeCopyIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="10" height="10" rx="2"></rect><path d="M15 9V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"></path></svg>';
+const codeCopiedIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"></path></svg>';
+async function copyCodeBlock(button) {
+  const code = button.closest("pre")?.querySelector("code");
+  if (!code) return;
+  try {
+    await copyTextToClipboard(code.textContent || "");
+    window.clearTimeout(button.copyTimer);
+    button.innerHTML = codeCopiedIcon; button.classList.add("copied");
+    button.title = "已复制"; button.setAttribute("aria-label", "代码已复制");
+    setStatus("代码已复制");
+    button.copyTimer = window.setTimeout(() => {
+      button.innerHTML = codeCopyIcon; button.classList.remove("copied");
+      button.title = "复制代码"; button.setAttribute("aria-label", "复制代码");
+    }, 1600);
+  } catch (_) { setStatus("代码复制失败，请手动选择复制"); }
+}
+function enhanceCodeBlocks(container) {
+  container.querySelectorAll("pre.md-pre").forEach((pre) => {
+    if (pre.querySelector(".code-copy-btn")) return;
+    const button = document.createElement("button");
+    button.type = "button"; button.className = "code-copy-btn";
+    button.innerHTML = codeCopyIcon; button.title = "复制代码"; button.setAttribute("aria-label", "复制代码");
+    button.addEventListener("click", () => copyCodeBlock(button));
+    pre.appendChild(button);
+  });
+}
+function modifyUserPrompt(wrapper) {
+  const prompt = getUserPrompt(wrapper);
+  const input = $("questionInput");
+  if (!prompt) return;
+  if (input.value.trim() && input.value !== prompt && !window.confirm("用这条提示替换输入框中的现有内容吗？")) return;
+  input.value = prompt;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.focus(); input.setSelectionRange(input.value.length, input.value.length);
+  input.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  setStatus("已载入提示，可修改后重新发送");
+}
 function appendMessage(role, content) {
   $("welcome")?.remove(); const area = $("chatArea"); const wrapper = document.createElement("div"); wrapper.className = "msg msg-" + role;
   const avatar = role === "assistant" ? '<div class="avatar">AI</div>' : ""; const roleLabel = role === "user" ? "我" : "学习助手";
@@ -80,8 +135,78 @@ function appendMessage(role, content) {
   const bodyHtml = isMarkdown ? window.renderMarkdown(content) : escapeHtml(content);
   const contentClass = "msg-content" + (isMarkdown ? " msg-md" : "");
   wrapper.innerHTML = avatar + '<div class="msg-body"><div class="msg-role">' + roleLabel + '</div><div class="' + contentClass + '">' + bodyHtml + "</div></div>";
+  if (role === "user") {
+    wrapper.dataset.prompt = content;
+    const actions = document.createElement("div"); actions.className = "msg-actions";
+    const copyIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="10" height="10" rx="2"></rect><path d="M15 9V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"></path></svg>';
+    const editIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path><path d="m15 5 4 4"></path></svg>';
+    [["复制提示", "复制这条提示", copyUserPrompt, copyIcon], ["修改提示", "修改并重新发送", modifyUserPrompt, editIcon]].forEach(([label, title, handler, icon]) => {
+      const button = document.createElement("button"); button.type = "button"; button.className = "msg-action";
+      button.innerHTML = icon; button.title = title; button.setAttribute("aria-label", title);
+      button.addEventListener("click", () => handler(wrapper)); actions.appendChild(button);
+    });
+    wrapper.querySelector(".msg-body").appendChild(actions);
+  }
+  if (isMarkdown) enhanceCodeBlocks(wrapper);
   area.appendChild(wrapper); area.scrollTop = area.scrollHeight; return wrapper;
 }
+let selectedQuote = "";
+function hideQuoteSelection() {
+  selectedQuote = "";
+  $("quoteSelectionBtn").hidden = true;
+}
+function showQuoteSelection() {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !selection.rangeCount) { hideQuoteSelection(); return; }
+  const text = selection.toString().trim();
+  const range = selection.getRangeAt(0);
+  const container = range.commonAncestorContainer;
+  const element = container.nodeType === 1 ? container : container.parentElement;
+  if (!text || !element || !element.closest("#chatArea .msg-content")) { hideQuoteSelection(); return; }
+  const button = $("quoteSelectionBtn");
+  const rect = range.getBoundingClientRect();
+  selectedQuote = text;
+  button.hidden = false;
+  const width = button.offsetWidth || 76;
+  const height = button.offsetHeight || 34;
+  const center = rect.left + rect.width / 2;
+  const left = Math.max(width / 2 + 8, Math.min(window.innerWidth - width / 2 - 8, center));
+  const above = rect.top - height - 10;
+  const top = above >= 8 ? above : Math.min(window.innerHeight - height - 8, rect.bottom + 10);
+  button.style.left = left + "px";
+  button.style.top = Math.max(8, top) + "px";
+}
+function quoteSelectedText() {
+  if (!selectedQuote) return;
+  const quote = selectedQuote.split(/\r?\n/).map((line) => "> " + line).join("\n");
+  const input = $("questionInput");
+  const existing = input.value;
+  const separator = !existing || existing.endsWith("\n\n") ? "" : existing.endsWith("\n") ? "\n" : "\n\n";
+  input.value = existing + separator + quote + "\n\n";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  hideQuoteSelection();
+  window.getSelection()?.removeAllRanges();
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+  input.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  setStatus("已添加引用，请继续输入问题");
+}
+function initQuoteSelection() {
+  const button = $("quoteSelectionBtn");
+  document.addEventListener("mouseup", (event) => {
+    if (event.button !== 0 || event.target.closest?.("#quoteSelectionBtn")) return;
+    window.setTimeout(showQuoteSelection, 0);
+  });
+  document.addEventListener("mousedown", (event) => {
+    if (!event.target.closest?.("#quoteSelectionBtn")) hideQuoteSelection();
+  });
+  button.addEventListener("mousedown", (event) => event.preventDefault());
+  button.addEventListener("click", quoteSelectedText);
+  document.addEventListener("scroll", hideQuoteSelection, true);
+  window.addEventListener("resize", hideQuoteSelection);
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape") hideQuoteSelection(); });
+}
+
 function appendProcess(wrapper, thinking, toolCalls) {
   if (!(thinking && thinking.length) && !(toolCalls && toolCalls.length)) return;
   const box = document.createElement("div"); box.className = "process"; let html = "";
@@ -166,7 +291,7 @@ async function streamChat(sessionId, message, attachment) {
   const reader = resp.body.getReader(); const decoder = new TextDecoder("utf-8");
   let buffer = ""; let wrapper = null; let answerText = ""; const thinking = []; const toolCalls = []; let streamError = null;
   const ensureWrapper = () => { if (!wrapper) wrapper = appendMessage("assistant", ""); return wrapper; };
-  const renderAnswer = () => { if (!wrapper) return; const target = wrapper.querySelector(".msg-content"); if (target) target.innerHTML = window.renderMarkdown(answerText); $("chatArea").scrollTop = $("chatArea").scrollHeight; };
+  const renderAnswer = () => { if (!wrapper) return; const target = wrapper.querySelector(".msg-content"); if (target) { target.innerHTML = window.renderMarkdown(answerText); enhanceCodeBlocks(target); } $("chatArea").scrollTop = $("chatArea").scrollHeight; };
   const handle = (evt) => {
     if (evt.event === "thinking") { thinking.push(evt.data.text || ""); ensureWrapper(); upsertProcess(wrapper, thinking, toolCalls); }
     else if (evt.event === "tool_call") { toolCalls.push(evt.data); ensureWrapper(); upsertProcess(wrapper, thinking, toolCalls); }
@@ -296,7 +421,7 @@ async function deleteTemplate(tpl) {
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
-  await loadApiConfig(); initTheme(); initSidebarResizer();
+  await loadApiConfig(); initTheme(); initSidebarResizer(); initQuoteSelection();
   ["apiBaseUrl", "apiModel", "apiKey"].forEach((id) => $(id).addEventListener("change", onApiConfigEdit));
   $("sessionMenu").addEventListener("click", (event) => { const action = event.target.dataset.action; if (!action || !menuSession) return; const session = { ...menuSession }; if (action === "rename") renameSession(session); else if (action === "pin") togglePin(session); else if (action.startsWith("export-")) exportSession(action.slice(7), session.session_id); });
   document.addEventListener("click", hideSessionMenu); document.addEventListener("scroll", hideSessionMenu, true); window.addEventListener("resize", hideSessionMenu);
